@@ -1,516 +1,1051 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useMemo, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppButton } from '@/components/ui/AppButton';
 import { AppCard } from '@/components/ui/AppCard';
-import { AppInput } from '@/components/ui/AppInput';
-import { ScreenContainer } from '@/components/ui/ScreenContainer';
 import { StatusBadge } from '@/components/ui/StatusBadge';
-import { INITIAL_REGISTERS_DATA } from '@/data/mockData';
+import { useAuth } from '@/hooks/useAuth';
+import { OverviewTabSection } from '@/screens/dailySales/components/OverviewTabSection';
+import { RegisterTabSection } from '@/screens/dailySales/components/RegisterTabSection';
+import { SafeCountTabSection } from '@/screens/dailySales/components/SafeCountTabSection';
+import { SelectModal } from '@/screens/dailySales/components/SelectModal';
+import {
+  checkIsAdminUser,
+  DEFAULT_OVERVIEW_DATA,
+  formatDateToYMD,
+  formatTimeTaken,
+  formatUsaDate,
+  formatUsaDateTime,
+  INITIAL_WEB_REGISTERS_DATA,
+  normalizeRegistersData,
+  normalizeSafeCountData,
+  resolveAssignedStore,
+  SHIFT_TIMINGS,
+} from '@/screens/dailySales/dailySalesUtils';
+import { dailySalesService } from '@/services/api/dailySalesService';
 import { colors } from '@/theme/colors';
 import { radii, spacing } from '@/theme/spacing';
 import { typography } from '@/theme/typography';
-import { formatCurrency, formatSignedCurrency } from '@/utils/formatters';
 
-const ENTRY_TABS = ['Registers', 'Safe Count', 'Overview'];
-const REGISTER_KEYS = ['front-left', 'front-right', 'drive-thru'];
+const ENTRY_TABS = [
+  { key: 'register', label: 'REGISTER', icon: 'receipt-outline' },
+  { key: 'safecount', label: 'SAFECOUNT', icon: 'shield-checkmark-outline' },
+  { key: 'overview', label: 'OVERVIEW', icon: 'eye-outline' },
+];
 
-function calculateDrawerCash(register) {
-  const billsSum = register.bills.reduce((sum, b) => sum + b.denom * b.qty, 0);
-  const coinsSum = register.coins.reduce((sum, c) => sum + c.denom * c.qty, 0);
-  return Number((billsSum + coinsSum).toFixed(2));
+function getFormSnapshot(data) {
+  if (!data) return '';
+  return JSON.stringify({
+    manager: data.manager || '',
+    weather: data.weather || '',
+    event: data.event || '',
+    date: data.date || '',
+    shift: data.shift || '',
+    shiftTime: data.shiftTime || '',
+    storeId: data.storeId || '',
+    registers: data.registers || {},
+    safeCount: data.safeCount || {},
+    overview: data.overview || {},
+  });
 }
 
 /**
- * Interactive Mobile Shift Entry Wizard mirroring resto-orbit-frontend ShiftEntry.jsx.
- * Supports Register denomination counting, Safe Count verification, and Overview submission.
+ * Interactive 3-step Shift Entry Workflow mirroring resto-orbit-frontend ShiftEntry.jsx.
  */
 export function ShiftEntryScreen({ route, navigation }) {
-  const shiftRecord = route.params?.shiftRecord || {
-    id: 'SHF-NEW',
-    shift: 'Shift 2',
-    date: 'Nov 26, 2026',
-    storeName: 'Downtown Bistro (Main)',
-    shiftTiming: '4:00 PM – 12:00 AM',
-    manager: 'Michael Chang',
-    safeCount: 1250,
-    notes: '',
-  };
-  const onSaveShift = route.params?.onSaveShift;
+  const { user } = useAuth();
+  const isAdmin = useMemo(() => checkIsAdminUser(user), [user]);
+  const assignedStore = useMemo(() => resolveAssignedStore(user), [user]);
 
-  const [activeTab, setActiveTab] = useState('Registers');
+  const routeShiftRecord = route.params?.shiftRecord || null;
+  const shiftId = route.params?.shiftId || routeShiftRecord?.shiftCode || routeShiftRecord?.id || '';
+  const editMode = Boolean(route.params?.editMode);
+
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [activeTab, setActiveTab] = useState('register');
   const [activeRegisterKey, setActiveRegisterKey] = useState('front-left');
-  const [registers, setRegisters] = useState(() =>
-    JSON.parse(JSON.stringify(INITIAL_REGISTERS_DATA))
-  );
-  const [safeBalance, setSafeBalance] = useState(String(shiftRecord.safeCount || 1250));
-  const [notes, setNotes] = useState(shiftRecord.notes || '');
+  const [metaExpanded, setMetaExpanded] = useState(true);
 
-  const currentRegister = registers[activeRegisterKey];
+  const [stores, setStores] = useState([]);
+  const [managers, setManagers] = useState([]);
+  const [cashiers, setCashiers] = useState([]);
+  const [storeModalOpen, setStoreModalOpen] = useState(false);
+  const [managerModalOpen, setManagerModalOpen] = useState(false);
+  const [unsavedModalOpen, setUnsavedModalOpen] = useState(false);
 
-  const drawerTotals = useMemo(() => {
-    const cashOnHand = calculateDrawerCash(currentRegister);
-    const overShort = Number((cashOnHand - currentRegister.cashPerRegister).toFixed(2));
-    return { cashOnHand, overShort };
-  }, [currentRegister]);
+  const [sessionSeconds, setSessionSeconds] = useState(0);
+  const [isTimingActive, setIsTimingActive] = useState(false);
+  const initialSnapshotRef = useRef('');
+  const isNavigatingAwayRef = useRef(false);
+  const scrollRef = useRef(null);
 
-  const shiftSummary = useMemo(() => {
-    return REGISTER_KEYS.reduce(
-      (acc, key) => {
-        const reg = registers[key];
-        const cashOnHand = calculateDrawerCash(reg);
-        acc.totalCash += cashOnHand;
-        acc.totalCard += reg.externalCreditCard;
-        acc.totalOverShort += cashOnHand - reg.cashPerRegister;
-        return acc;
-      },
-      { totalCash: 0, totalCard: 0, totalOverShort: 0 }
-    );
-  }, [registers]);
+  const [shiftData, setShiftData] = useState(() => ({
+    id: shiftId,
+    shiftCode: shiftId,
+    storeId: routeShiftRecord?.storeId || assignedStore.id,
+    storeCode: routeShiftRecord?.storeCode || assignedStore.code,
+    storeName: routeShiftRecord?.storeName || assignedStore.name,
+    shift: routeShiftRecord?.shift || 'Shift 1',
+    date: formatDateToYMD(routeShiftRecord?.rawDate || routeShiftRecord?.date || new Date()),
+    shiftTime:
+      routeShiftRecord?.shiftTiming ||
+      SHIFT_TIMINGS[routeShiftRecord?.shift || 'Shift 1'],
+    manager:
+      routeShiftRecord?.manager && routeShiftRecord.manager !== '-'
+        ? routeShiftRecord.manager
+        : '',
+    weather:
+      routeShiftRecord?.weather && routeShiftRecord.weather !== '-'
+        ? routeShiftRecord.weather
+        : '',
+    event:
+      routeShiftRecord?.event && routeShiftRecord.event !== '-'
+        ? routeShiftRecord.event
+        : '',
+    status: routeShiftRecord?.status || 'Pending',
+    lastSyncBy: routeShiftRecord?.lastSyncBy || null,
+    lastSyncAt: routeShiftRecord?.lastSyncAt || null,
+    totalDurationSeconds: 0,
+    safeCount: normalizeSafeCountData({ priorShiftBaseline: 1000.0 }),
+    registers: normalizeRegistersData(INITIAL_WEB_REGISTERS_DATA),
+    overview: { ...DEFAULT_OVERVIEW_DATA },
+  }));
 
-  function updateDenomQty(groupKey, itemId, delta) {
-    setRegisters((prev) => {
-      const target = prev[activeRegisterKey];
-      const updatedItems = target[groupKey].map((item) =>
-        item.id === itemId ? { ...item, qty: Math.max(0, item.qty + delta) } : item
-      );
-      return {
-        ...prev,
-        [activeRegisterKey]: {
-          ...target,
-          [groupKey]: updatedItems,
-        },
-      };
+  useEffect(() => {
+    let mounted = true;
+    Promise.all([
+      dailySalesService.getStores().catch(() => []),
+      dailySalesService.getActiveManagers().catch(() => []),
+      dailySalesService.getActiveCashiers().catch(() => []),
+    ]).then(([storeList, managerList, cashierList]) => {
+      if (!mounted) return;
+      setStores(Array.isArray(storeList) ? storeList : []);
+      setManagers(Array.isArray(managerList) ? managerList : []);
+      setCashiers(Array.isArray(cashierList) ? cashierList : []);
     });
-  }
-
-  function handleSave(nextStatus) {
-    const totalSales = Number((shiftSummary.totalCash + shiftSummary.totalCard).toFixed(2));
-    const updatedRecord = {
-      ...shiftRecord,
-      status: nextStatus,
-      shiftSale: totalSales,
-      cashOverShort: Number(shiftSummary.totalOverShort.toFixed(2)),
-      safeCount: Number(safeBalance) || 0,
-      registersCount: '3 of 3',
-      notes: notes.trim(),
+    return () => {
+      mounted = false;
     };
+  }, []);
 
-    if (typeof onSaveShift === 'function') {
-      onSaveShift(updatedRecord);
+  useEffect(() => {
+    let mounted = true;
+    if (!shiftId) {
+      initialSnapshotRef.current = getFormSnapshot(shiftData);
+      setLoading(false);
+      return undefined;
     }
 
-    Alert.alert(
-      nextStatus === 'Submitted' ? 'Shift Submitted' : 'Draft Saved',
-      `Shift total ${formatCurrency(totalSales)} recorded as ${nextStatus}.`,
-      [{ text: 'OK', onPress: () => navigation.goBack() }]
+    setLoading(true);
+    dailySalesService
+      .getShiftById(shiftId)
+      .then((data) => {
+        if (!mounted || !data) return;
+        const normalized = {
+          id: data.id || shiftId,
+          shiftCode: data.shiftCode || shiftId,
+          storeId: data.storeId || assignedStore.id,
+          storeCode: data.storeCode || assignedStore.code,
+          storeName: data.storeName || assignedStore.name,
+          shift: data.shift || 'Shift 1',
+          date: formatDateToYMD(data.rawDate || data.date || new Date()),
+          shiftTime:
+            data.shiftTime ||
+            data.shiftTiming ||
+            SHIFT_TIMINGS[data.shift || 'Shift 1'],
+          manager: data.manager && data.manager !== '-' ? data.manager : '',
+          weather: data.weather && data.weather !== '-' ? data.weather : '',
+          event: data.event && data.event !== '-' ? data.event : '',
+          status: data.status || 'Pending',
+          lastSyncBy: data.lastSyncBy || null,
+          lastSyncAt: data.lastSyncAt || null,
+          submittedAt: data.submittedAt || null,
+          totalDurationSeconds: Number(data.totalDurationSeconds || 0),
+          safeCount: normalizeSafeCountData(data.safeCount),
+          registers: normalizeRegistersData(data.registers),
+          overview: { ...DEFAULT_OVERVIEW_DATA, ...(data.overview || {}) },
+        };
+        initialSnapshotRef.current = getFormSnapshot(normalized);
+        setShiftData(normalized);
+      })
+      .catch(() => {
+        if (!mounted) return;
+        initialSnapshotRef.current = getFormSnapshot(shiftData);
+      })
+      .finally(() => {
+        if (mounted) setLoading(false);
+      });
+
+    return () => {
+      mounted = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shiftId]);
+
+  // Live session timer matching web ShiftEntry.jsx
+  useEffect(() => {
+    if (loading) return;
+    if (shiftData.status === 'Submitted' && !editMode) {
+      setIsTimingActive(false);
+      return;
+    }
+    setIsTimingActive(true);
+  }, [loading, shiftData.status, editMode]);
+
+  useEffect(() => {
+    if (!isTimingActive) return undefined;
+    const id = setInterval(() => setSessionSeconds((s) => s + 1), 1000);
+    return () => clearInterval(id);
+  }, [isTimingActive]);
+
+  const isFormDirty = useCallback(() => {
+    if (!initialSnapshotRef.current) return false;
+    return getFormSnapshot(shiftData) !== initialSnapshotRef.current;
+  }, [shiftData]);
+
+  // Intercept hardware/header back if unsaved changes exist
+  useEffect(() => {
+    const unsubscribe = navigation.addListener('beforeRemove', (e) => {
+      if (isNavigatingAwayRef.current || !isFormDirty()) return;
+      e.preventDefault();
+      setUnsavedModalOpen(true);
+    });
+    return unsubscribe;
+  }, [navigation, isFormDirty]);
+
+  const managerOptions = useMemo(() => {
+    const names = managers
+      .map((m) =>
+        m.firstName || m.lastName
+          ? `${m.firstName || ''} ${m.lastName || ''}`.trim()
+          : m.name || ''
+      )
+      .filter(Boolean);
+    return Array.from(new Set(names)).map((name) => ({ value: name, label: name }));
+  }, [managers]);
+
+  const storeOptions = useMemo(() => {
+    const list = [];
+    if (shiftData.storeId || shiftData.storeName) {
+      list.push({
+        value: String(shiftData.storeId || 'current'),
+        label: shiftData.storeName || assignedStore.name,
+        code: shiftData.storeCode,
+      });
+    }
+    stores.forEach((s) => {
+      if (!list.some((item) => String(item.value) === String(s.id))) {
+        list.push({
+          value: String(s.id),
+          label: s.name,
+          subtitle: s.code ? `Code #${s.code}` : undefined,
+          code: s.code,
+        });
+      }
+    });
+    return list;
+  }, [shiftData.storeId, shiftData.storeName, shiftData.storeCode, assignedStore.name, stores]);
+
+  const handleUpdateMetadata = useCallback((fields) => {
+    setShiftData((prev) => ({ ...prev, ...fields }));
+  }, []);
+
+  const handleUpdateRegister = useCallback((regKey, changes) => {
+    setShiftData((prev) => ({
+      ...prev,
+      registers: {
+        ...prev.registers,
+        [regKey]: {
+          ...prev.registers[regKey],
+          ...changes,
+        },
+      },
+    }));
+  }, []);
+
+  const handleUpdateSafeCount = useCallback((changes) => {
+    setShiftData((prev) => ({
+      ...prev,
+      safeCount: {
+        ...prev.safeCount,
+        ...changes,
+      },
+    }));
+  }, []);
+
+  const handleUpdateOverview = useCallback((changes) => {
+    setShiftData((prev) => ({
+      ...prev,
+      overview: {
+        ...prev.overview,
+        ...changes,
+      },
+    }));
+  }, []);
+
+  function switchTab(nextTab) {
+    setActiveTab(nextTab);
+    scrollRef.current?.scrollTo({ y: 0, animated: true });
+  }
+
+  function handleBackPress() {
+    if (activeTab === 'overview') {
+      switchTab('safecount');
+      return;
+    }
+    if (activeTab === 'safecount') {
+      switchTab('register');
+      return;
+    }
+    if (isFormDirty()) {
+      setUnsavedModalOpen(true);
+    } else {
+      navigation.goBack();
+    }
+  }
+
+  function handleNextPress() {
+    if (activeTab === 'register') {
+      switchTab('safecount');
+    } else if (activeTab === 'safecount') {
+      switchTab('overview');
+    }
+  }
+
+  async function handleSaveDraft() {
+    setSaving(true);
+    setIsTimingActive(false);
+    try {
+      const totalAccumulated = (Number(shiftData.totalDurationSeconds) || 0) + sessionSeconds;
+      const saved = await dailySalesService.saveDraft({
+        ...shiftData,
+        notes: shiftData.overview?.notes || '',
+        sessionDurationSeconds: sessionSeconds,
+        totalDurationSeconds: totalAccumulated,
+      });
+      isNavigatingAwayRef.current = true;
+      Alert.alert(
+        'Draft Saved',
+        `Shift draft saved! Timing paused (${formatTimeTaken(saved?.total_duration_seconds ?? totalAccumulated)} recorded).`,
+        [{ text: 'OK', onPress: () => navigation.goBack() }]
+      );
+    } catch (err) {
+      setIsTimingActive(true);
+      Alert.alert('Save Draft Failed', err?.message || 'Unable to save shift draft.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleSubmitShift() {
+    if (!shiftData.manager || !shiftData.manager.trim()) {
+      Alert.alert(
+        'Manager Required',
+        'Please select or enter the Manager name before submitting the shift.'
+      );
+      setMetaExpanded(true);
+      scrollRef.current?.scrollTo({ y: 0, animated: true });
+      return;
+    }
+
+    setSaving(true);
+    setIsTimingActive(false);
+
+    try {
+      const totalTimeTaken = (Number(shiftData.totalDurationSeconds) || 0) + sessionSeconds;
+      const payload = {
+        ...shiftData,
+        manager: shiftData.manager.trim(),
+        notes: shiftData.overview?.notes || '',
+        sessionDurationSeconds: sessionSeconds,
+        totalDurationSeconds: totalTimeTaken,
+        timeTakenSeconds: totalTimeTaken,
+      };
+
+      isNavigatingAwayRef.current = true;
+
+      if (editMode && isAdmin) {
+        await dailySalesService.updateSubmittedShift(shiftData.id, payload);
+        Alert.alert('Shift Updated', 'Submitted shift updated successfully by Admin!', [
+          { text: 'OK', onPress: () => navigation.goBack() },
+        ]);
+      } else {
+        const submitted = await dailySalesService.submitShift(payload);
+        Alert.alert(
+          'Shift Submitted',
+          `${shiftData.shift} submitted successfully! Time taken: ${formatTimeTaken(submitted?.time_taken_seconds ?? totalTimeTaken)}.`,
+          [{ text: 'OK', onPress: () => navigation.goBack() }]
+        );
+      }
+    } catch (err) {
+      isNavigatingAwayRef.current = false;
+      setIsTimingActive(true);
+      Alert.alert('Submission Failed', err?.message || 'Unable to submit shift.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const activeTitle =
+    activeTab === 'register'
+      ? 'REGISTER'
+      : activeTab === 'safecount'
+        ? 'SAFECOUNT'
+        : 'OVERVIEW';
+
+  if (loading) {
+    return (
+      <View style={styles.loaderScreen}>
+        <ActivityIndicator size="large" color={colors.primary} />
+        <Text style={styles.loaderText}>Loading shift details...</Text>
+      </View>
     );
   }
 
   return (
-    <ScreenContainer scrollable edges={['left', 'right', 'bottom']}>
-      {/* Metadata Header Card */}
-      <AppCard style={styles.metaCard}>
-        <View style={styles.metaRow}>
-          <View>
-            <Text style={styles.metaTitle}>
-              {shiftRecord.shift} • {shiftRecord.date}
-            </Text>
-            <Text style={styles.metaSubtitle}>
-              {shiftRecord.storeName} • {shiftRecord.shiftTiming}
-            </Text>
-          </View>
-          <StatusBadge label={shiftRecord.status || 'Pending'} tone="info" />
-        </View>
-      </AppCard>
-
-      {/* Top Section Tabs (Registers | Safe Count | Overview) */}
-      <View style={styles.tabBar}>
-        {ENTRY_TABS.map((tab) => {
-          const active = activeTab === tab;
-          return (
-            <Pressable
-              key={tab}
-              onPress={() => setActiveTab(tab)}
-              style={[styles.tabItem, active && styles.tabItemActive]}
-            >
-              <Text style={[styles.tabLabel, active && styles.tabLabelActive]}>{tab}</Text>
-            </Pressable>
-          );
-        })}
-      </View>
-
-      {activeTab === 'Registers' ? (
-        <View>
-          {/* Station Switcher */}
-          <View style={styles.stationRow}>
-            {REGISTER_KEYS.map((key) => {
-              const station = registers[key];
-              const selected = key === activeRegisterKey;
-              return (
-                <Pressable
-                  key={key}
-                  onPress={() => setActiveRegisterKey(key)}
-                  style={[styles.stationPill, selected && styles.stationPillActive]}
-                >
-                  <Text style={[styles.stationText, selected && styles.stationTextActive]}>
-                    {station.name}
-                  </Text>
-                  <Text style={[styles.stationCode, selected && styles.stationTextActive]}>
-                    {station.code}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-
-          {/* Drawer Live Reconciliation Summary */}
-          <AppCard style={styles.summaryCard}>
-            <View style={styles.summaryRow}>
-              <View>
-                <Text style={styles.summaryCaption}>Cash On Hand</Text>
-                <Text style={styles.summaryValue}>{formatCurrency(drawerTotals.cashOnHand)}</Text>
-              </View>
-              <View>
-                <Text style={styles.summaryCaption}>POS Expected</Text>
-                <Text style={styles.summaryValue}>
-                  {formatCurrency(currentRegister.cashPerRegister)}
-                </Text>
-              </View>
-              <View>
-                <Text style={styles.summaryCaption}>Over / Short</Text>
-                <Text
-                  style={[
-                    styles.summaryValue,
-                    {
-                      color:
-                        drawerTotals.overShort < 0 ? colors.dangerAccent : colors.successAccent,
-                    },
-                  ]}
-                >
-                  {formatSignedCurrency(drawerTotals.overShort)}
+    <SafeAreaView edges={['left', 'right', 'bottom']} style={styles.safeArea}>
+      <ScrollView
+        ref={scrollRef}
+        contentContainerStyle={styles.scrollContent}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
+        {/* 1. Shift Entry Header Banner */}
+        <View style={styles.entryHeader}>
+          <View style={styles.entryTitleRow}>
+            <Text style={styles.entryTitle}>Shift — {activeTitle}</Text>
+            <View style={styles.headerBadges}>
+              <StatusBadge label={shiftData.shift} tone="primary" />
+              <View style={styles.timerChip}>
+                <Ionicons name="timer-outline" size={12} color={colors.primaryDark} />
+                <Text style={styles.timerText}>
+                  {formatTimeTaken((shiftData.totalDurationSeconds || 0) + sessionSeconds)}
                 </Text>
               </View>
             </View>
-          </AppCard>
-
-          {/* Bills Counter */}
-          <AppCard style={styles.denomCard}>
-            <Text style={styles.sectionTitle}>Bills ({currentRegister.cashier})</Text>
-            {currentRegister.bills.map((bill) => (
-              <DenomRow
-                key={bill.id}
-                label={bill.label}
-                qty={bill.qty}
-                subtotal={bill.denom * bill.qty}
-                onDecrement={() => updateDenomQty('bills', bill.id, -1)}
-                onIncrement={() => updateDenomQty('bills', bill.id, 1)}
-              />
-            ))}
-          </AppCard>
-
-          {/* Coins Counter */}
-          <AppCard style={styles.denomCard}>
-            <Text style={styles.sectionTitle}>Coins</Text>
-            {currentRegister.coins.map((coin) => (
-              <DenomRow
-                key={coin.id}
-                label={coin.label}
-                qty={coin.qty}
-                subtotal={coin.denom * coin.qty}
-                onDecrement={() => updateDenomQty('coins', coin.id, -1)}
-                onIncrement={() => updateDenomQty('coins', coin.id, 1)}
-              />
-            ))}
-          </AppCard>
-        </View>
-      ) : null}
-
-      {activeTab === 'Safe Count' ? (
-        <AppCard style={styles.sectionCard}>
-          <Text style={styles.sectionTitle}>Physical Safe Verification</Text>
-          <Text style={styles.helperText}>
-            Confirm total physical bills and coin rolls held in the store safe for this shift.
+          </View>
+          <Text style={styles.entrySubtitle}>
+            {shiftData.shiftTime} · Record cash drawer counts, safe totals & shift overview.
           </Text>
-          <AppInput
-            label="Total Safe Count ($)"
-            value={safeBalance}
-            onChangeText={setSafeBalance}
-            keyboardType="decimal-pad"
-            placeholder="1250.00"
-          />
-          <View style={styles.overviewRow}>
-            <Text style={styles.overviewLabel}>Prior Shift Baseline</Text>
-            <Text style={styles.overviewValue}>$1,250.00</Text>
-          </View>
-          <View style={styles.overviewRow}>
-            <Text style={styles.overviewLabel}>Variance</Text>
-            <Text style={[styles.overviewValue, { color: colors.primary }]}>
-              {formatSignedCurrency((Number(safeBalance) || 0) - 1250)}
-            </Text>
-          </View>
-        </AppCard>
-      ) : null}
+        </View>
 
-      {activeTab === 'Overview' ? (
-        <AppCard style={styles.sectionCard}>
-          <Text style={styles.sectionTitle}>Shift Reconciliation Overview</Text>
-          <View style={styles.overviewRow}>
-            <Text style={styles.overviewLabel}>Combined Drawer Cash</Text>
-            <Text style={styles.overviewValue}>{formatCurrency(shiftSummary.totalCash)}</Text>
-          </View>
-          <View style={styles.overviewRow}>
-            <Text style={styles.overviewLabel}>External Card Sales</Text>
-            <Text style={styles.overviewValue}>{formatCurrency(shiftSummary.totalCard)}</Text>
-          </View>
-          <View style={styles.overviewRow}>
-            <Text style={styles.overviewLabel}>Net Shift Over / Short</Text>
-            <Text
-              style={[
-                styles.overviewValue,
-                {
-                  color:
-                    shiftSummary.totalOverShort < 0 ? colors.dangerAccent : colors.successAccent,
-                },
-              ]}
+        {/* 2. Metadata Card */}
+        <AppCard style={styles.metaCard}>
+          <Pressable
+            onPress={() => setMetaExpanded((prev) => !prev)}
+            style={styles.metaHeaderToggle}
+          >
+            <View style={styles.metaSummaryLeft}>
+              <Text style={styles.metaHeading}>Shift Metadata</Text>
+              <Text style={styles.metaSummaryText} numberOfLines={1}>
+                {formatUsaDate(shiftData.date)} · {shiftData.storeName}
+                {shiftData.manager ? ` · ${shiftData.manager}` : ''}
+              </Text>
+            </View>
+            <Ionicons
+              name={metaExpanded ? 'chevron-up' : 'chevron-down'}
+              size={18}
+              color={colors.textSecondary}
+            />
+          </Pressable>
+
+          {metaExpanded ? (
+            <View style={styles.metaBody}>
+              {/* Locked Strip: Shift | Date | Time */}
+              <View style={styles.lockedGrid}>
+                <View style={styles.lockedItem}>
+                  <Text style={styles.metaLabel}>SHIFT</Text>
+                  <Text style={styles.lockedValue}>{shiftData.shift}</Text>
+                </View>
+                <View style={styles.lockedItem}>
+                  <Text style={styles.metaLabel}>DATE</Text>
+                  <Text style={styles.lockedValue}>{formatUsaDate(shiftData.date)}</Text>
+                </View>
+                <View style={styles.lockedItemWide}>
+                  <Text style={styles.metaLabel}>SHIFT TIME</Text>
+                  <Text style={styles.lockedValue} numberOfLines={1}>
+                    {shiftData.shiftTime}
+                  </Text>
+                </View>
+              </View>
+
+              {/* Store + Manager Row */}
+              <View style={styles.metaFieldsRow}>
+                <View style={styles.metaHalf}>
+                  <Text style={styles.metaLabel}>STORE</Text>
+                  <Pressable
+                    disabled={!isAdmin}
+                    onPress={() => setStoreModalOpen(true)}
+                    style={[styles.selectBox, !isAdmin && styles.selectBoxDisabled]}
+                  >
+                    <Text style={styles.selectText} numberOfLines={1}>
+                      {shiftData.storeName}
+                    </Text>
+                    <Ionicons
+                      name={isAdmin ? 'chevron-down' : 'lock-closed-outline'}
+                      size={14}
+                      color={colors.textMuted}
+                    />
+                  </Pressable>
+                </View>
+
+                <View style={styles.metaHalf}>
+                  <Text style={styles.metaLabel}>MANAGER *</Text>
+                  <Pressable
+                    onPress={() => setManagerModalOpen(true)}
+                    style={[
+                      styles.selectBox,
+                      !shiftData.manager && styles.selectBoxMissing,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.selectText,
+                        !shiftData.manager && styles.selectPlaceholder,
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {shiftData.manager || 'Select manager'}
+                    </Text>
+                    <Ionicons name="chevron-down" size={14} color={colors.textMuted} />
+                  </Pressable>
+                </View>
+              </View>
+
+              {/* Weather + Event */}
+              <View style={styles.metaFieldsRow}>
+                <View style={styles.metaHalf}>
+                  <Text style={styles.metaLabel}>WEATHER</Text>
+                  <TextInput
+                    value={shiftData.weather}
+                    onChangeText={(txt) => handleUpdateMetadata({ weather: txt })}
+                    placeholder="e.g. 71°F · Sunny"
+                    placeholderTextColor={colors.textMuted}
+                    style={styles.metaInput}
+                  />
+                </View>
+                <View style={styles.metaHalf}>
+                  <Text style={styles.metaLabel}>EVENT</Text>
+                  <TextInput
+                    value={shiftData.event}
+                    onChangeText={(txt) => handleUpdateMetadata({ event: txt })}
+                    placeholder="e.g. Patio Night"
+                    placeholderTextColor={colors.textMuted}
+                    style={styles.metaInput}
+                  />
+                </View>
+              </View>
+
+              {shiftData.lastSyncBy ? (
+                <View style={styles.syncRow}>
+                  <Ionicons name="person-circle-outline" size={14} color={colors.textSecondary} />
+                  <Text style={styles.syncText}>
+                    Last Sync By: {shiftData.lastSyncBy}
+                    {shiftData.lastSyncAt ? ` · ${formatUsaDateTime(shiftData.lastSyncAt)}` : ''}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+          ) : null}
+        </AppCard>
+
+        {/* 3. Navigation Tabs: REGISTER | SAFECOUNT | OVERVIEW */}
+        <View style={styles.tabBar}>
+          {ENTRY_TABS.map((tab) => {
+            const active = activeTab === tab.key;
+            return (
+              <Pressable
+                key={tab.key}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: active }}
+                onPress={() => switchTab(tab.key)}
+                style={[styles.tabBtn, active && styles.tabBtnActive]}
+              >
+                <Ionicons
+                  name={tab.icon}
+                  size={15}
+                  color={active ? colors.primary : colors.textSecondary}
+                />
+                <Text style={[styles.tabText, active && styles.tabTextActive]}>
+                  {tab.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        {/* 4. Active Tab Content */}
+        {activeTab === 'register' ? (
+          <RegisterTabSection
+            activeRegisterKey={activeRegisterKey}
+            onRegisterKeyChange={setActiveRegisterKey}
+            registersData={shiftData.registers}
+            onUpdateRegister={handleUpdateRegister}
+            cashierOptions={cashiers}
+          />
+        ) : null}
+
+        {activeTab === 'safecount' ? (
+          <SafeCountTabSection
+            safeCountData={shiftData.safeCount}
+            onUpdateSafeCount={handleUpdateSafeCount}
+            storeId={shiftData.storeId}
+            storeName={shiftData.storeName}
+            storeCode={shiftData.storeCode}
+          />
+        ) : null}
+
+        {activeTab === 'overview' ? (
+          <OverviewTabSection
+            shiftName={shiftData.shift}
+            overviewData={shiftData.overview}
+            registersData={shiftData.registers}
+            safeCountData={shiftData.safeCount}
+            onUpdateOverview={handleUpdateOverview}
+          />
+        ) : null}
+      </ScrollView>
+
+      {/* Sticky Footer Action Bar matching ShiftEntryFooterActions.jsx */}
+      <View style={styles.footerBar}>
+        <Pressable
+          accessibilityRole="button"
+          disabled={saving}
+          onPress={handleBackPress}
+          style={({ pressed }) => [styles.footerBackBtn, pressed && styles.pressed]}
+        >
+          <Ionicons name="arrow-back" size={16} color={colors.textSecondary} />
+          <Text style={styles.footerBackText}>Back</Text>
+        </Pressable>
+
+        <View style={styles.footerRightGroup}>
+          <Pressable
+            accessibilityRole="button"
+            disabled={saving}
+            onPress={handleSaveDraft}
+            style={({ pressed }) => [styles.footerDraftBtn, pressed && styles.pressed]}
+          >
+            <Ionicons name="bookmark-outline" size={15} color={colors.primary} />
+            <Text style={styles.footerDraftText}>{saving ? 'Saving...' : 'Save Draft'}</Text>
+          </Pressable>
+
+          {activeTab === 'overview' ? (
+            <Pressable
+              accessibilityRole="button"
+              disabled={saving}
+              onPress={handleSubmitShift}
+              style={({ pressed }) => [styles.footerSubmitBtn, pressed && styles.pressed]}
             >
-              {formatSignedCurrency(shiftSummary.totalOverShort)}
-            </Text>
-          </View>
-          <View style={styles.overviewRow}>
-            <Text style={styles.overviewLabel}>Total Shift Revenue</Text>
-            <Text style={[styles.overviewValue, { color: colors.primary }]}>
-              {formatCurrency(shiftSummary.totalCash + shiftSummary.totalCard)}
-            </Text>
-          </View>
-
-          <AppInput
-            label="Shift Supervisor Notes"
-            value={notes}
-            onChangeText={setNotes}
-            placeholder="Record voids, safe drops, or register discrepancies..."
-            style={styles.notesInput}
-          />
-        </AppCard>
-      ) : null}
-
-      {/* Footer Actions */}
-      <View style={styles.footerActions}>
-        <AppButton
-          label="Save Draft"
-          variant="outline"
-          onPress={() => handleSave('Draft')}
-          style={styles.footerBtn}
-        />
-        <AppButton
-          label="Submit Shift"
-          onPress={() => handleSave('Submitted')}
-          style={styles.footerBtn}
-        />
+              <Ionicons name="checkmark-circle" size={16} color={colors.textInverse} />
+              <Text style={styles.footerPrimaryText}>
+                {saving
+                  ? 'Submitting...'
+                  : editMode
+                    ? 'Update Shift'
+                    : 'Submit Shift'}
+              </Text>
+            </Pressable>
+          ) : (
+            <Pressable
+              accessibilityRole="button"
+              disabled={saving}
+              onPress={handleNextPress}
+              style={({ pressed }) => [styles.footerNextBtn, pressed && styles.pressed]}
+            >
+              <Text style={styles.footerPrimaryText}>Next</Text>
+              <Ionicons name="arrow-forward" size={15} color={colors.textInverse} />
+            </Pressable>
+          )}
+        </View>
       </View>
-    </ScreenContainer>
-  );
-}
 
-function DenomRow({ label, qty, subtotal, onDecrement, onIncrement }) {
-  return (
-    <View style={styles.denomRow}>
-      <Text style={styles.denomLabel}>{label}</Text>
-      <View style={styles.stepper}>
-        <Pressable accessibilityRole="button" onPress={onDecrement} style={styles.stepBtn}>
-          <Ionicons name="remove" size={16} color={colors.textPrimary} />
-        </Pressable>
-        <Text style={styles.qtyText}>{qty}</Text>
-        <Pressable accessibilityRole="button" onPress={onIncrement} style={styles.stepBtn}>
-          <Ionicons name="add" size={16} color={colors.primary} />
-        </Pressable>
-      </View>
-      <Text style={styles.subtotalText}>{formatCurrency(subtotal)}</Text>
-    </View>
+      {/* Store & Manager Modals */}
+      <SelectModal
+        visible={storeModalOpen}
+        onClose={() => setStoreModalOpen(false)}
+        title="Select Store"
+        options={storeOptions}
+        selectedValue={shiftData.storeId}
+        onSelect={(val, item) =>
+          handleUpdateMetadata({
+            storeId: val,
+            storeName: item.label,
+            storeCode: item.code || shiftData.storeCode,
+          })
+        }
+        searchable
+      />
+
+      <SelectModal
+        visible={managerModalOpen}
+        onClose={() => setManagerModalOpen(false)}
+        title="Select Shift Manager"
+        options={managerOptions}
+        selectedValue={shiftData.manager}
+        onSelect={(val) => handleUpdateMetadata({ manager: val })}
+        searchable
+        allowCustom
+        searchPlaceholder="Search or type manager name..."
+      />
+
+      {/* Unsaved Changes Confirmation Dialog */}
+      <Modal
+        visible={unsavedModalOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setUnsavedModalOpen(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Unsaved Changes</Text>
+            <Text style={styles.modalDesc}>
+              You have unsaved changes. Are you sure you want to cancel? All entered data will be
+              lost.
+            </Text>
+            <View style={styles.modalActions}>
+              <AppButton
+                label="Continue Editing"
+                variant="outline"
+                onPress={() => setUnsavedModalOpen(false)}
+                style={styles.modalBtn}
+              />
+              <AppButton
+                label="Discard & Exit"
+                variant="danger"
+                onPress={() => {
+                  isNavigatingAwayRef.current = true;
+                  setUnsavedModalOpen(false);
+                  navigation.goBack();
+                }}
+                style={styles.modalBtn}
+              />
+            </View>
+          </View>
+        </View>
+      </Modal>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  metaCard: {
-    marginBottom: spacing.sm,
+  safeArea: {
+    flex: 1,
+    backgroundColor: colors.background,
   },
-  metaRow: {
+  loaderScreen: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.background,
+    gap: spacing.sm,
+  },
+  loaderText: {
+    fontSize: typography.sizes.sm,
+    color: colors.textSecondary,
+  },
+  scrollContent: {
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.sm,
+    paddingBottom: spacing.xl,
+  },
+  entryHeader: {
+    marginBottom: spacing.sm,
+    gap: 4,
+  },
+  entryTitleRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'flex-start',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: spacing.xs,
   },
-  metaTitle: {
-    fontSize: typography.sizes.md,
+  entryTitle: {
+    fontSize: typography.sizes.lg,
     fontWeight: typography.weights.bold,
     color: colors.textPrimary,
   },
-  metaSubtitle: {
-    marginTop: 2,
+  headerBadges: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  timerChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: spacing.xs,
+    paddingVertical: 3,
+    borderRadius: radii.full,
+    backgroundColor: colors.primarySoft,
+  },
+  timerText: {
+    fontSize: 11,
+    fontWeight: typography.weights.bold,
+    color: colors.primaryDark,
+  },
+  entrySubtitle: {
     fontSize: typography.sizes.xs,
+    color: colors.textSecondary,
+  },
+  metaCard: {
+    padding: spacing.sm,
+    marginBottom: spacing.sm,
+  },
+  metaHeaderToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.xs,
+  },
+  metaSummaryLeft: {
+    flex: 1,
+  },
+  metaHeading: {
+    fontSize: typography.sizes.sm,
+    fontWeight: typography.weights.bold,
+    color: colors.textPrimary,
+  },
+  metaSummaryText: {
+    fontSize: 11,
+    color: colors.textSecondary,
+    marginTop: 1,
+  },
+  metaBody: {
+    marginTop: spacing.sm,
+    paddingTop: spacing.sm,
+    borderTopWidth: 1,
+    borderTopColor: colors.surfaceMuted,
+    gap: spacing.xs,
+  },
+  lockedGrid: {
+    flexDirection: 'row',
+    gap: spacing.xs,
+  },
+  lockedItem: {
+    flex: 1,
+    backgroundColor: colors.surfaceMuted,
+    borderRadius: radii.sm,
+    padding: spacing.xs,
+  },
+  lockedItemWide: {
+    flex: 1.5,
+    backgroundColor: colors.surfaceMuted,
+    borderRadius: radii.sm,
+    padding: spacing.xs,
+  },
+  metaLabel: {
+    fontSize: 10,
+    fontWeight: typography.weights.bold,
+    color: colors.textMuted,
+    letterSpacing: 0.4,
+    marginBottom: 2,
+  },
+  lockedValue: {
+    fontSize: typography.sizes.xs,
+    fontWeight: typography.weights.bold,
+    color: colors.textPrimary,
+  },
+  metaFieldsRow: {
+    flexDirection: 'row',
+    gap: spacing.xs,
+  },
+  metaHalf: {
+    flex: 1,
+  },
+  selectBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    height: 38,
+    paddingHorizontal: spacing.xs,
+    borderRadius: radii.sm,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    gap: 4,
+  },
+  selectBoxDisabled: {
+    backgroundColor: colors.surfaceMuted,
+  },
+  selectBoxMissing: {
+    borderColor: colors.warningDark,
+  },
+  selectText: {
+    flex: 1,
+    fontSize: typography.sizes.xs,
+    fontWeight: typography.weights.semibold,
+    color: colors.textPrimary,
+  },
+  selectPlaceholder: {
+    color: colors.textMuted,
+    fontWeight: typography.weights.regular,
+  },
+  metaInput: {
+    height: 38,
+    paddingHorizontal: spacing.xs,
+    borderRadius: radii.sm,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    fontSize: typography.sizes.xs,
+    color: colors.textPrimary,
+  },
+  syncRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginTop: 2,
+  },
+  syncText: {
+    fontSize: 11,
     color: colors.textSecondary,
   },
   tabBar: {
     flexDirection: 'row',
-    backgroundColor: colors.surfaceMuted,
-    padding: 4,
+    backgroundColor: colors.surface,
     borderRadius: radii.md,
-    marginBottom: spacing.sm,
-  },
-  tabItem: {
-    flex: 1,
-    paddingVertical: spacing.xs,
-    alignItems: 'center',
-    borderRadius: radii.sm,
-  },
-  tabItemActive: {
-    backgroundColor: colors.surface,
-  },
-  tabLabel: {
-    fontSize: typography.sizes.xs,
-    fontWeight: typography.weights.semibold,
-    color: colors.textSecondary,
-  },
-  tabLabelActive: {
-    color: colors.primary,
-  },
-  stationRow: {
-    flexDirection: 'row',
-    gap: spacing.xs,
-    marginBottom: spacing.sm,
-  },
-  stationPill: {
-    flex: 1,
-    paddingVertical: spacing.xs,
-    paddingHorizontal: spacing.xs,
-    borderRadius: radii.sm,
-    backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.border,
-    alignItems: 'center',
-  },
-  stationPillActive: {
-    backgroundColor: colors.primary,
-    borderColor: colors.primary,
-  },
-  stationText: {
-    fontSize: typography.sizes.xs,
-    fontWeight: typography.weights.bold,
-    color: colors.textPrimary,
-  },
-  stationCode: {
-    fontSize: 10,
-    color: colors.textMuted,
-  },
-  stationTextActive: {
-    color: colors.textInverse,
-  },
-  summaryCard: {
+    padding: 4,
     marginBottom: spacing.sm,
-    backgroundColor: colors.primarySoft,
-    borderColor: colors.primaryLight,
+    gap: 4,
   },
-  summaryRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-  },
-  summaryCaption: {
-    fontSize: 11,
-    color: colors.primaryDark,
-    fontWeight: typography.weights.medium,
-  },
-  summaryValue: {
-    marginTop: 2,
-    fontSize: typography.sizes.md,
-    fontWeight: typography.weights.bold,
-    color: colors.textPrimary,
-  },
-  denomCard: {
-    marginBottom: spacing.sm,
-  },
-  sectionCard: {
-    marginBottom: spacing.md,
-    gap: spacing.xs,
-  },
-  sectionTitle: {
-    fontSize: typography.sizes.md,
-    fontWeight: typography.weights.bold,
-    color: colors.textPrimary,
-    marginBottom: spacing.xs,
-  },
-  helperText: {
-    fontSize: typography.sizes.xs,
-    color: colors.textSecondary,
-    marginBottom: spacing.sm,
-  },
-  denomRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: spacing.xs,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.surfaceMuted,
-  },
-  denomLabel: {
+  tabBtn: {
     flex: 1,
-    fontSize: typography.sizes.sm,
-    color: colors.textPrimary,
-    fontWeight: typography.weights.medium,
-  },
-  stepper: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
-  stepBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: radii.xs,
-    borderWidth: 1,
-    borderColor: colors.border,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.surfaceMuted,
+    gap: 5,
+    paddingVertical: 9,
+    borderRadius: radii.sm,
   },
-  qtyText: {
-    minWidth: 24,
-    textAlign: 'center',
-    fontSize: typography.sizes.sm,
+  tabBtnActive: {
+    backgroundColor: colors.primarySoft,
+  },
+  tabText: {
+    fontSize: 11,
     fontWeight: typography.weights.bold,
-    color: colors.textPrimary,
+    color: colors.textSecondary,
+    letterSpacing: 0.3,
   },
-  subtotalText: {
-    width: 78,
-    textAlign: 'right',
-    fontSize: typography.sizes.sm,
-    fontWeight: typography.weights.semibold,
-    color: colors.textPrimary,
+  tabTextActive: {
+    color: colors.primaryDark,
   },
-  overviewRow: {
+  footerBar: {
     flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: spacing.xs,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.surfaceMuted,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    backgroundColor: colors.surface,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+    gap: spacing.xs,
   },
-  overviewLabel: {
-    fontSize: typography.sizes.sm,
+  footerBackBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 10,
+    borderRadius: radii.sm,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  },
+  footerBackText: {
+    fontSize: typography.sizes.xs,
+    fontWeight: typography.weights.semibold,
     color: colors.textSecondary,
   },
-  overviewValue: {
-    fontSize: typography.sizes.sm,
+  footerRightGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+  },
+  footerDraftBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 10,
+    borderRadius: radii.sm,
+    borderWidth: 1,
+    borderColor: colors.primary,
+    backgroundColor: colors.surface,
+  },
+  footerDraftText: {
+    fontSize: typography.sizes.xs,
+    fontWeight: typography.weights.bold,
+    color: colors.primary,
+  },
+  footerNextBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 10,
+    borderRadius: radii.sm,
+    backgroundColor: colors.primary,
+  },
+  footerSubmitBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 10,
+    borderRadius: radii.sm,
+    backgroundColor: colors.successAccent,
+  },
+  footerPrimaryText: {
+    fontSize: typography.sizes.xs,
+    fontWeight: typography.weights.bold,
+    color: colors.textInverse,
+  },
+  pressed: {
+    opacity: 0.84,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(19, 25, 32, 0.5)',
+    justifyContent: 'center',
+    padding: spacing.md,
+  },
+  modalCard: {
+    backgroundColor: colors.surface,
+    borderRadius: radii.lg,
+    padding: spacing.md,
+    gap: spacing.sm,
+  },
+  modalTitle: {
+    fontSize: typography.sizes.md,
     fontWeight: typography.weights.bold,
     color: colors.textPrimary,
   },
-  notesInput: {
-    marginTop: spacing.md,
-    marginBottom: 0,
+  modalDesc: {
+    fontSize: typography.sizes.sm,
+    color: colors.textSecondary,
+    lineHeight: 20,
   },
-  footerActions: {
+  modalActions: {
     flexDirection: 'row',
     gap: spacing.sm,
     marginTop: spacing.xs,
   },
-  footerBtn: {
+  modalBtn: {
     flex: 1,
+    minHeight: 44,
   },
 });

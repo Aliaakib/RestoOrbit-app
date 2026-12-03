@@ -1,303 +1,465 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useCallback, useMemo, useState } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  ActivityIndicator,
+  Alert,
   FlatList,
   Pressable,
   RefreshControl,
-  ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import { AppCard } from '@/components/ui/AppCard';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ScreenContainer } from '@/components/ui/ScreenContainer';
-import { SearchFilterBar } from '@/components/ui/SearchFilterBar';
-import { StatCard } from '@/components/ui/StatCard';
 import { StatusBadge } from '@/components/ui/StatusBadge';
-import { INITIAL_DAILY_SHIFTS, INITIAL_STORES, INITIAL_WEATHER_CONTEXT } from '@/data/mockData';
+import { useAuth } from '@/hooks/useAuth';
 import { APP_ROUTES } from '@/navigation/routes';
+import { DailySalesFilterCard } from '@/screens/dailySales/components/DailySalesFilterCard';
+import { DailySalesKpiGrid } from '@/screens/dailySales/components/DailySalesKpiGrid';
+import { WeatherContextCard } from '@/screens/dailySales/components/WeatherContextCard';
+import { WhatsAppReportModal } from '@/screens/dailySales/components/WhatsAppReportModal';
+import {
+  checkIsAdminUser,
+  formatDateToYMD,
+  formatUsaDate,
+  formatUsaDateTime,
+  resolveAssignedStore,
+} from '@/screens/dailySales/dailySalesUtils';
+import { dailySalesService } from '@/services/api/dailySalesService';
 import { colors } from '@/theme/colors';
 import { radii, spacing } from '@/theme/spacing';
 import { typography } from '@/theme/typography';
-import { formatCurrency, formatSignedCurrency } from '@/utils/formatters';
+import { formatCurrency } from '@/utils/formatters';
 
-const SHIFT_FILTERS = ['All', 'Shift 1', 'Shift 2'];
-
-const STATUS_TONE = {
-  Submitted: 'success',
-  Draft: 'warning',
-  Pending: 'info',
+const STATUS_BADGE_MAP = {
+  Submitted: { tone: 'success', icon: 'checkmark-circle' },
+  'In Progress': { tone: 'warning', icon: 'time' },
+  Draft: { tone: 'warning', icon: 'time' },
+  Pending: { tone: 'neutral', icon: 'hourglass-outline' },
 };
 
 /**
- * Primary Daily Sales Dashboard mirroring resto-orbit-frontend DailySalesView.
+ * Primary Daily Sales Dashboard mirroring resto-orbit-frontend DailySales.jsx.
  */
 export function DailySalesScreen({ navigation }) {
-  const [shifts, setShifts] = useState(INITIAL_DAILY_SHIFTS);
-  const [selectedStoreId, setSelectedStoreId] = useState('all');
-  const [selectedShiftFilter, setSelectedShiftFilter] = useState('All');
-  const [searchQuery, setSearchQuery] = useState('');
+  const { user } = useAuth();
+  const isAdmin = useMemo(() => checkIsAdminUser(user), [user]);
+  const assignedStore = useMemo(() => resolveAssignedStore(user), [user]);
+
+  const [stores, setStores] = useState([]);
+  const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [whatsappModal, setWhatsappModal] = useState({ visible: false, data: null });
+  const [whatsappLoadingId, setWhatsappLoadingId] = useState(null);
 
-  const storeChips = useMemo(
-    () => [
-      { id: 'all', label: 'All Stores' },
-      ...INITIAL_STORES.slice(0, 3).map((s) => ({ id: s.id, label: s.name })),
-    ],
-    []
-  );
-
-  const filteredShifts = useMemo(() => {
-    const query = searchQuery.trim().toLowerCase();
-
-    return shifts.filter((item) => {
-      if (selectedStoreId !== 'all' && item.storeId !== selectedStoreId) return false;
-      if (selectedShiftFilter !== 'All' && item.shift !== selectedShiftFilter) return false;
-      if (!query) return true;
-
-      return (
-        item.storeName.toLowerCase().includes(query) ||
-        item.manager.toLowerCase().includes(query) ||
-        item.date.toLowerCase().includes(query) ||
-        item.status.toLowerCase().includes(query)
-      );
-    });
-  }, [shifts, selectedStoreId, selectedShiftFilter, searchQuery]);
-
-  const kpis = useMemo(() => {
-    const submitted = filteredShifts.filter((s) => s.status === 'Submitted');
-    const netSales = submitted.reduce((sum, s) => sum + Number(s.shiftSale || 0), 0);
-    const cashOverShort = submitted.reduce((sum, s) => sum + Number(s.cashOverShort || 0), 0);
-    const latestSafeCount =
-      filteredShifts.length > 0 ? Number(filteredShifts[0].safeCount || 0) : 0;
-    const totalShifts = filteredShifts.length;
-    const submittedShifts = submitted.length;
-    const progressPct = totalShifts > 0 ? Math.round((submittedShifts / totalShifts) * 100) : 0;
-
+  const [filters, setFilters] = useState(() => {
+    const today = new Date();
     return {
-      netSales,
-      cashOverShort,
-      safeCount: latestSafeCount,
-      submittedShifts,
-      totalShifts,
-      progressPct,
+      store: isAdmin ? 'all' : assignedStore.id,
+      shift: 'All',
+      startDate: today,
+      endDate: today,
     };
-  }, [filteredShifts]);
+  });
 
-  const handleRefresh = useCallback(() => {
-    setRefreshing(true);
-    setTimeout(() => setRefreshing(false), 450);
+  const [dashboardData, setDashboardData] = useState({
+    records: [],
+    kpis: {
+      netSales: 0,
+      cashOverShort: 0,
+      safeCount: 0,
+      totalShifts: 0,
+      submittedShifts: 0,
+    },
+    dailyContext: {
+      isSingleDate: true,
+      weather: '-',
+      event: '-',
+    },
+    submittedSalesTotal: 0,
+    filtersApplied: {
+      startDate: formatDateToYMD(new Date()),
+      endDate: formatDateToYMD(new Date()),
+      isSingleDate: true,
+    },
+  });
+
+  useEffect(() => {
+    dailySalesService
+      .getStores()
+      .then((list) => {
+        if (Array.isArray(list)) setStores(list);
+      })
+      .catch(() => {
+        // fallback handled by storeOptions memo
+      });
   }, []);
 
-  const handleShiftPress = useCallback(
-    (shiftRecord) => {
-      if (shiftRecord.status === 'Submitted') {
-        navigation.navigate(APP_ROUTES.VIEW_SHIFT, { shiftRecord });
-        return;
-      }
+  const storeOptions = useMemo(() => {
+    if (!isAdmin) return [assignedStore];
+    const normalized = stores.map((s) => ({
+      id: String(s.id),
+      name: s.name || s.displayName || 'Store',
+      code: s.code,
+    }));
+    return [{ id: 'all', name: 'All Stores' }, ...normalized];
+  }, [isAdmin, assignedStore, stores]);
 
+  const loadDashboard = useCallback(async (appliedFilters, isPullRefresh = false) => {
+    if (isPullRefresh) {
+      setRefreshing(true);
+    } else {
+      setLoading(true);
+    }
+    try {
+      const res = await dailySalesService.getDashboard(appliedFilters);
+      if (res) {
+        setDashboardData(res);
+      }
+    } catch (err) {
+      Alert.alert('Load Error', err?.message || 'Unable to load daily sales dashboard.');
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadDashboard(filters);
+    }, [filters, loadDashboard])
+  );
+
+  const handleFilterApply = useCallback((nextFilters) => {
+    setFilters(nextFilters);
+  }, []);
+
+  const handleResetFilters = useCallback(() => {
+    const today = new Date();
+    setFilters({
+      store: isAdmin ? 'all' : assignedStore.id,
+      shift: 'All',
+      startDate: today,
+      endDate: today,
+    });
+  }, [isAdmin, assignedStore.id]);
+
+  const filteredRecords = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const list = dashboardData.records || [];
+    if (!q) return list;
+    return list.filter(
+      (r) =>
+        String(r.storeName || '').toLowerCase().includes(q) ||
+        String(r.manager || '').toLowerCase().includes(q) ||
+        String(r.date || '').toLowerCase().includes(q) ||
+        String(r.day || '').toLowerCase().includes(q) ||
+        String(r.shift || '').toLowerCase().includes(q) ||
+        String(r.status || '').toLowerCase().includes(q)
+    );
+  }, [dashboardData.records, searchQuery]);
+
+  const submittedCount = useMemo(
+    () => (dashboardData.records || []).filter((r) => r.status === 'Submitted').length,
+    [dashboardData.records]
+  );
+
+  const tableTitle = useMemo(() => {
+    const fa = dashboardData.filtersApplied;
+    if (fa?.isSingleDate || fa?.startDate === fa?.endDate) {
+      return `Daily Shift Records · ${formatUsaDate(fa?.startDate)}`;
+    }
+    if (fa?.startDate && fa?.endDate) {
+      return `Daily Shift Records · ${formatUsaDate(fa.startDate)} to ${formatUsaDate(fa.endDate)}`;
+    }
+    return 'Daily Shift Records';
+  }, [dashboardData.filtersApplied]);
+
+  const storeLabel = useMemo(() => {
+    if (filters.store === 'all') return 'All stores';
+    return (
+      storeOptions.find((s) => String(s.id) === String(filters.store))?.name ||
+      assignedStore.name
+    );
+  }, [filters.store, storeOptions, assignedStore.name]);
+
+  const openShiftEntry = useCallback(
+    (item, editMode = false) => {
       navigation.navigate(APP_ROUTES.SHIFT_ENTRY, {
-        shiftRecord,
-        onSaveShift: (updatedRecord) => {
-          setShifts((prev) =>
-            prev.map((row) => (row.id === updatedRecord.id ? updatedRecord : row))
-          );
-        },
+        shiftId: item.shiftCode || item.id,
+        shiftRecord: item,
+        editMode,
       });
     },
     [navigation]
   );
 
+  const openViewShift = useCallback(
+    (item) => {
+      navigation.navigate(APP_ROUTES.VIEW_SHIFT, {
+        shiftId: item.shiftCode || item.id,
+        shiftRecord: item,
+      });
+    },
+    [navigation]
+  );
+
+  const handleOpenWhatsApp = useCallback(async (item) => {
+    const targetId = item.shiftCode || item.id;
+    setWhatsappLoadingId(targetId);
+    try {
+      const report = await dailySalesService.getWhatsAppReport(targetId);
+      setWhatsappModal({ visible: true, data: report });
+    } catch (err) {
+      Alert.alert('WhatsApp Report', err?.message || 'Failed to generate WhatsApp report.');
+    } finally {
+      setWhatsappLoadingId(null);
+    }
+  }, []);
+
   const renderHeader = () => (
-    <View style={styles.headerContent}>
+    <View style={styles.headerBlock}>
       <Text style={styles.pageSubtitle}>
-        Daily restaurant revenue, shift performance, cash drawer reconciliation & safe counts.
+        Real-time daily restaurant revenue, shift performance, cash drawer reconciliation & registers.
       </Text>
 
-      {/* Store Filter Pills */}
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.storeFilterRow}
-      >
-        {storeChips.map((chip) => {
-          const active = selectedStoreId === chip.id;
-          return (
-            <Pressable
-              key={chip.id}
-              onPress={() => setSelectedStoreId(chip.id)}
-              style={[styles.storePill, active && styles.storePillActive]}
-            >
-              <Text style={[styles.storePillText, active && styles.storePillTextActive]}>
-                {chip.label}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </ScrollView>
+      {/* 1. Filters Card (Submit-to-apply + Reset) */}
+      <DailySalesFilterCard
+        filters={filters}
+        isAdmin={isAdmin}
+        assignedStore={assignedStore}
+        storeOptions={storeOptions}
+        onFilterApply={handleFilterApply}
+        onReset={handleResetFilters}
+        loading={loading}
+      />
 
-      {/* Weather & Event Card (matching WeatherCard.jsx) */}
-      <AppCard style={styles.weatherCard}>
-        <View style={styles.weatherTopRow}>
-          <Text style={styles.overline}>WEATHER & DAILY CONTEXT</Text>
-          <StatusBadge label={INITIAL_WEATHER_CONTEXT.locationLabel} tone="neutral" />
-        </View>
+      {/* 2. Weather & Event Daily Context Card */}
+      <WeatherContextCard
+        weather={dashboardData.dailyContext?.weather || '-'}
+        event={dashboardData.dailyContext?.event || '-'}
+        isSingleDate={Boolean(dashboardData.dailyContext?.isSingleDate)}
+      />
 
-        <View style={styles.weatherBody}>
-          <View style={styles.weatherIconBox}>
-            <Ionicons name="partly-sunny" size={26} color={colors.primary} />
-          </View>
-          <View style={styles.weatherInfo}>
-            <Text style={styles.tempText}>
-              {INITIAL_WEATHER_CONTEXT.temperatureC}°C{' '}
-              <Text style={styles.tempRange}>
-                ({INITIAL_WEATHER_CONTEXT.tempMinC}°C – {INITIAL_WEATHER_CONTEXT.tempMaxC}°C)
-              </Text>
-            </Text>
-            <Text style={styles.conditionText}>
-              {INITIAL_WEATHER_CONTEXT.condition} • Humidity{' '}
-              {INITIAL_WEATHER_CONTEXT.humidityPercent}% • Wind{' '}
-              {INITIAL_WEATHER_CONTEXT.windSpeedKmh} km/h
-            </Text>
-          </View>
-        </View>
+      {/* 3. KPI Cards */}
+      <DailySalesKpiGrid
+        summaryData={{
+          ...dashboardData.kpis,
+          storeLabel,
+        }}
+      />
 
-        <View style={styles.eventBar}>
-          <Ionicons name="musical-notes-outline" size={15} color={colors.primaryDark} />
-          <Text style={styles.eventText}>Event: {INITIAL_WEATHER_CONTEXT.event}</Text>
-        </View>
-      </AppCard>
-
-      {/* KPI Grid (matching DailySalesKpis.jsx) */}
-      <View style={styles.kpiGrid}>
-        <StatCard
-          title="Net Sales"
-          value={formatCurrency(kpis.netSales)}
-          subtitle="Submitted shifts only"
-          icon="cash-outline"
-          tone="success"
-          style={styles.kpiHalf}
-        />
-        <StatCard
-          title="Cash Over / Short"
-          value={formatSignedCurrency(kpis.cashOverShort)}
-          subtitle="Submitted cash variance"
-          icon="wallet-outline"
-          tone={kpis.cashOverShort < 0 ? 'danger' : 'success'}
-          valueColor={kpis.cashOverShort < 0 ? colors.dangerAccent : colors.textPrimary}
-          style={styles.kpiHalf}
-        />
-        <StatCard
-          title="Safe Count"
-          value={formatCurrency(kpis.safeCount)}
-          subtitle="Physical safe balance"
-          icon="lock-closed-outline"
-          tone="primary"
-          style={styles.kpiHalf}
-        />
-        <StatCard
-          title="Shift Progress"
-          value={`${kpis.submittedShifts} of ${kpis.totalShifts}`}
-          subtitle={`Completed · ${kpis.progressPct}%`}
-          icon="checkmark-circle-outline"
-          tone="success"
-          progressPercent={kpis.progressPct}
-          style={styles.kpiHalf}
-        />
+      {/* 4. Shift Records Header + Search */}
+      <View style={styles.recordsHeaderRow}>
+        <Text style={styles.sectionTitle} numberOfLines={1}>
+          {tableTitle}
+        </Text>
+        <StatusBadge label={`${filteredRecords.length} Records`} tone="primary" />
       </View>
 
-      <Text style={styles.sectionTitle}>Daily Shift Records ({filteredShifts.length})</Text>
+      <View style={styles.searchBox}>
+        <Ionicons name="search-outline" size={18} color={colors.textMuted} />
+        <TextInput
+          value={searchQuery}
+          onChangeText={setSearchQuery}
+          placeholder="Search records..."
+          placeholderTextColor={colors.textMuted}
+          autoCapitalize="none"
+          autoCorrect={false}
+          returnKeyType="search"
+          style={styles.searchInput}
+        />
+        {searchQuery ? (
+          <Pressable onPress={() => setSearchQuery('')} hitSlop={8}>
+            <Ionicons name="close-circle" size={18} color={colors.textMuted} />
+          </Pressable>
+        ) : null}
+      </View>
 
-      <SearchFilterBar
-        searchValue={searchQuery}
-        onSearchChange={setSearchQuery}
-        searchPlaceholder="Search store, manager, date..."
-        filterOptions={SHIFT_FILTERS}
-        activeFilter={selectedShiftFilter}
-        onFilterChange={setSelectedShiftFilter}
-      />
+      {loading && filteredRecords.length === 0 ? (
+        <View style={styles.loadingRow}>
+          <ActivityIndicator size="small" color={colors.primary} />
+          <Text style={styles.loadingText}>Loading shift records...</Text>
+        </View>
+      ) : null}
     </View>
   );
 
-  const renderShiftItem = ({ item }) => {
-    const isSubmitted = item.status === 'Submitted';
-    const isNegative = Number(item.cashOverShort) < 0;
+  const renderFooter = () => (
+    <AppCard style={styles.totalFooterCard}>
+      <View style={styles.totalFooterLeft}>
+        <Text style={styles.totalFooterTitle}>SUBMITTED SALES TOTAL</Text>
+        <View style={styles.submittedChip}>
+          <Text style={styles.submittedChipText}>{submittedCount} SHIFTS SUBMITTED</Text>
+        </View>
+      </View>
+      <Text style={styles.totalFooterAmount}>
+        {formatCurrency(dashboardData.submittedSalesTotal || 0)}
+      </Text>
+    </AppCard>
+  );
+
+  const renderShiftCard = ({ item }) => {
+    const status = item.status === 'Draft' ? 'In Progress' : item.status;
+    const isSubmitted = status === 'Submitted';
+    const isInProgress = status === 'In Progress';
+    const isPending = status === 'Pending';
+    const badgeMeta = STATUS_BADGE_MAP[status] || STATUS_BADGE_MAP.Pending;
+    const targetKey = item.shiftCode || item.id;
+    const isWaLoading = whatsappLoadingId === targetKey;
 
     return (
-      <Pressable
-        accessibilityRole="button"
-        onPress={() => handleShiftPress(item)}
-        style={({ pressed }) => [pressed && styles.pressedCard]}
-      >
-        <AppCard style={styles.recordCard}>
-          <View style={styles.recordHeader}>
-            <View>
-              <Text style={styles.recordTitle}>
-                {item.shift} • {item.date}
-              </Text>
-              <Text style={styles.recordSubtitle}>
-                {item.storeName} • {item.shiftTiming}
-              </Text>
+      <AppCard style={styles.recordCard}>
+        {/* Top Row: Date/Day + Shift + Status */}
+        <View style={styles.recordTopRow}>
+          <View style={styles.recordTitleWrap}>
+            <View style={styles.shiftTitleLine}>
+              <Text style={styles.shiftTitle}>{item.shift}</Text>
+              <Text style={styles.dotSep}>•</Text>
+              <Text style={styles.dateTitle}>{formatUsaDate(item.date || item.rawDate)}</Text>
+              <Text style={styles.dayText}>({item.day})</Text>
             </View>
-            <StatusBadge label={item.status} tone={STATUS_TONE[item.status] || 'neutral'} />
+            <Text style={styles.timingText}>
+              {item.shiftTiming}
+              {isAdmin && item.storeName ? `  ·  ${item.storeName}` : ''}
+            </Text>
           </View>
 
-          <View style={styles.recordMetrics}>
-            <View>
-              <Text style={styles.metricCaption}>Shift Sale</Text>
-              <Text style={styles.metricValue}>
-                {isSubmitted || item.shiftSale > 0 ? formatCurrency(item.shiftSale) : '—'}
-              </Text>
-            </View>
-            <View>
-              <Text style={styles.metricCaption}>Over / Short</Text>
-              <Text
-                style={[
-                  styles.metricValue,
-                  isNegative && { color: colors.dangerAccent },
-                  !isNegative && isSubmitted && { color: colors.successAccent },
-                ]}
-              >
-                {isSubmitted ? formatSignedCurrency(item.cashOverShort) : '—'}
-              </Text>
-            </View>
-            <View style={styles.actionHint}>
-              <Text style={styles.actionHintText}>
-                {isSubmitted ? 'View Report' : 'Enter Shift'}
-              </Text>
-              <Ionicons name="chevron-forward" size={16} color={colors.primary} />
-            </View>
+          <StatusBadge label={status} tone={badgeMeta.tone} />
+        </View>
+
+        {/* Middle Row: Manager & Shift Sale */}
+        <View style={styles.recordInfoRow}>
+          <View style={styles.infoCol}>
+            <Text style={styles.infoLabel}>MANAGER</Text>
+            <Text style={styles.infoValue} numberOfLines={1}>
+              {item.manager && item.manager !== '-' ? item.manager : '-'}
+            </Text>
           </View>
-        </AppCard>
-      </Pressable>
+
+          <View style={styles.infoColRight}>
+            <Text style={styles.infoLabel}>SHIFT SALE</Text>
+            <Text style={[styles.saleValue, isPending && styles.pendingDash]}>
+              {isPending ? '-' : formatCurrency(item.shiftSale || 0)}
+            </Text>
+          </View>
+        </View>
+
+        {isSubmitted && item.submittedAt ? (
+          <View style={styles.submittedMetaRow}>
+            <Ionicons name="checkmark-done-outline" size={14} color={colors.successAccent} />
+            <Text style={styles.submittedMetaText}>
+              Submitted at: {formatUsaDateTime(item.submittedAt)}
+            </Text>
+          </View>
+        ) : null}
+
+        {/* Action Row matching DailyShiftRecordsTable.jsx */}
+        <View style={styles.actionFooter}>
+          {isPending ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => openShiftEntry(item, false)}
+              style={({ pressed }) => [styles.startBtn, pressed && styles.pressed]}
+            >
+              <Ionicons name="play" size={14} color={colors.textInverse} />
+              <Text style={styles.actionBtnText}>Start</Text>
+            </Pressable>
+          ) : null}
+
+          {isInProgress ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => openShiftEntry(item, false)}
+              style={({ pressed }) => [styles.resumeBtn, pressed && styles.pressed]}
+            >
+              <Ionicons name="refresh" size={14} color={colors.textInverse} />
+              <Text style={styles.actionBtnText}>Resume</Text>
+            </Pressable>
+          ) : null}
+
+          {isSubmitted ? (
+            <View style={styles.submittedActions}>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => openViewShift(item)}
+                style={({ pressed }) => [styles.iconActionBtn, pressed && styles.pressed]}
+              >
+                <Ionicons name="eye-outline" size={16} color={colors.primary} />
+                <Text style={styles.iconActionLabel}>View</Text>
+              </Pressable>
+
+              <Pressable
+                accessibilityRole="button"
+                disabled={isWaLoading}
+                onPress={() => handleOpenWhatsApp(item)}
+                style={({ pressed }) => [styles.waActionBtn, pressed && styles.pressed]}
+              >
+                {isWaLoading ? (
+                  <ActivityIndicator size="small" color={colors.successAccent} />
+                ) : (
+                  <>
+                    <Ionicons name="logo-whatsapp" size={16} color={colors.successAccent} />
+                    <Text style={styles.waActionLabel}>WhatsApp</Text>
+                  </>
+                )}
+              </Pressable>
+
+              {isAdmin ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => openShiftEntry(item, true)}
+                  style={({ pressed }) => [styles.editActionBtn, pressed && styles.pressed]}
+                >
+                  <Ionicons name="create-outline" size={16} color={colors.primaryDark} />
+                  <Text style={styles.editActionLabel}>Edit</Text>
+                </Pressable>
+              ) : null}
+            </View>
+          ) : null}
+        </View>
+      </AppCard>
     );
   };
 
   return (
     <ScreenContainer edges={['left', 'right']}>
       <FlatList
-        data={filteredShifts}
-        keyExtractor={(item) => item.id}
-        renderItem={renderShiftItem}
+        data={filteredRecords}
+        keyExtractor={(item) => item.shiftCode || item.id}
+        renderItem={renderShiftCard}
         ListHeaderComponent={renderHeader}
+        ListFooterComponent={renderFooter}
         ListEmptyComponent={
-          <EmptyState
-            icon="calendar-outline"
-            title="No shift records match filters"
-            subtitle="Adjust store, shift, or search filters to view records."
-          />
+          !loading ? (
+            <EmptyState
+              icon="calendar-outline"
+              title="No shift records found"
+              subtitle="Adjust date, store, shift, or search filters and tap Submit."
+            />
+          ) : null
         }
         contentContainerStyle={styles.listContent}
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
-            onRefresh={handleRefresh}
+            onRefresh={() => loadDashboard(filters, true)}
             tintColor={colors.primary}
             colors={[colors.primary]}
           />
         }
+      />
+
+      <WhatsAppReportModal
+        visible={whatsappModal.visible}
+        data={whatsappModal.data}
+        onClose={() => setWhatsappModal({ visible: false, data: null })}
       />
     </ScreenContainer>
   );
@@ -307,7 +469,7 @@ const styles = StyleSheet.create({
   listContent: {
     paddingBottom: spacing.xl,
   },
-  headerContent: {
+  headerBlock: {
     marginBottom: spacing.xs,
   },
   pageSubtitle: {
@@ -316,130 +478,92 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     marginBottom: spacing.sm,
   },
-  storeFilterRow: {
+  recordsHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     gap: spacing.xs,
-    paddingBottom: spacing.sm,
+    marginBottom: spacing.xs,
   },
-  storePill: {
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 6,
-    borderRadius: radii.full,
+  sectionTitle: {
+    flex: 1,
+    fontSize: typography.sizes.md,
+    fontWeight: typography.weights.bold,
+    color: colors.textPrimary,
+  },
+  searchBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.border,
-  },
-  storePillActive: {
-    backgroundColor: colors.brandNavy,
-    borderColor: colors.brandNavy,
-  },
-  storePillText: {
-    fontSize: typography.sizes.xs,
-    fontWeight: typography.weights.semibold,
-    color: colors.textSecondary,
-  },
-  storePillTextActive: {
-    color: colors.textInverse,
-  },
-  weatherCard: {
-    backgroundColor: colors.surface,
+    borderRadius: radii.md,
+    paddingHorizontal: spacing.sm,
+    minHeight: 42,
     marginBottom: spacing.sm,
   },
-  weatherTopRow: {
+  searchInput: {
+    flex: 1,
+    fontSize: typography.sizes.sm,
+    color: colors.textPrimary,
+    paddingVertical: spacing.xs,
+  },
+  loadingRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: spacing.xs,
-  },
-  overline: {
-    fontSize: 11,
-    fontWeight: typography.weights.bold,
-    letterSpacing: 0.8,
-    color: colors.primary,
-  },
-  weatherBody: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
-  weatherIconBox: {
-    width: 46,
-    height: 46,
-    borderRadius: radii.sm,
-    backgroundColor: colors.primarySoft,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  weatherInfo: {
-    flex: 1,
-  },
-  tempText: {
-    fontSize: typography.sizes.lg,
-    fontWeight: typography.weights.bold,
-    color: colors.textPrimary,
-  },
-  tempRange: {
-    fontSize: typography.sizes.xs,
-    fontWeight: typography.weights.regular,
-    color: colors.textSecondary,
-  },
-  conditionText: {
-    marginTop: 2,
-    fontSize: typography.sizes.xs,
-    color: colors.textSecondary,
-  },
-  eventBar: {
-    marginTop: spacing.sm,
-    paddingTop: spacing.xs,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-    flexDirection: 'row',
-    alignItems: 'center',
     gap: spacing.xs,
+    paddingVertical: spacing.md,
   },
-  eventText: {
+  loadingText: {
     fontSize: typography.sizes.xs,
-    fontWeight: typography.weights.medium,
-    color: colors.textPrimary,
-  },
-  kpiGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.sm,
-    marginBottom: spacing.md,
-  },
-  kpiHalf: {
-    width: '48%',
-  },
-  sectionTitle: {
-    fontSize: typography.sizes.md,
-    fontWeight: typography.weights.bold,
-    color: colors.textPrimary,
-    marginBottom: spacing.xs,
+    color: colors.textSecondary,
   },
   recordCard: {
+    padding: spacing.sm,
     marginBottom: spacing.sm,
-    gap: spacing.sm,
+    gap: spacing.xs,
   },
-  pressedCard: {
-    opacity: 0.9,
-  },
-  recordHeader: {
+  recordTopRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-start',
-    gap: spacing.sm,
+    gap: spacing.xs,
   },
-  recordTitle: {
+  recordTitleWrap: {
+    flex: 1,
+  },
+  shiftTitleLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 5,
+  },
+  shiftTitle: {
     fontSize: typography.sizes.md,
     fontWeight: typography.weights.bold,
     color: colors.textPrimary,
   },
-  recordSubtitle: {
+  dotSep: {
+    color: colors.textMuted,
+    fontWeight: typography.weights.bold,
+  },
+  dateTitle: {
+    fontSize: typography.sizes.sm,
+    fontWeight: typography.weights.semibold,
+    color: colors.textPrimary,
+  },
+  dayText: {
+    fontSize: typography.sizes.xs,
+    color: colors.textSecondary,
+  },
+  timingText: {
     marginTop: 2,
     fontSize: typography.sizes.xs,
     color: colors.textSecondary,
   },
-  recordMetrics: {
+  recordInfoRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
@@ -447,24 +571,164 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: colors.surfaceMuted,
   },
-  metricCaption: {
-    fontSize: 11,
-    color: colors.textMuted,
+  infoCol: {
+    flex: 1,
+    marginRight: spacing.sm,
   },
-  metricValue: {
+  infoColRight: {
+    alignItems: 'flex-end',
+  },
+  infoLabel: {
+    fontSize: 10,
+    fontWeight: typography.weights.bold,
+    color: colors.textMuted,
+    letterSpacing: 0.4,
+  },
+  infoValue: {
     marginTop: 2,
     fontSize: typography.sizes.sm,
+    fontWeight: typography.weights.semibold,
+    color: colors.textPrimary,
+  },
+  saleValue: {
+    marginTop: 2,
+    fontSize: typography.sizes.md,
     fontWeight: typography.weights.bold,
     color: colors.textPrimary,
   },
-  actionHint: {
+  pendingDash: {
+    color: colors.textMuted,
+  },
+  submittedMetaRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 2,
+    gap: 4,
   },
-  actionHintText: {
+  submittedMetaText: {
+    fontSize: 11,
+    color: colors.textSecondary,
+  },
+  actionFooter: {
+    paddingTop: spacing.xs,
+    borderTopWidth: 1,
+    borderTopColor: colors.surfaceMuted,
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+  },
+  startBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: colors.primary,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 8,
+    borderRadius: radii.sm,
+    minWidth: 104,
+  },
+  resumeBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: colors.warningDark,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 8,
+    borderRadius: radii.sm,
+    minWidth: 104,
+  },
+  actionBtnText: {
+    fontSize: typography.sizes.xs,
+    fontWeight: typography.weights.bold,
+    color: colors.textInverse,
+  },
+  submittedActions: {
+    flex: 1,
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: spacing.xs,
+  },
+  iconActionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 7,
+    borderRadius: radii.sm,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  },
+  iconActionLabel: {
     fontSize: typography.sizes.xs,
     fontWeight: typography.weights.semibold,
     color: colors.primary,
+  },
+  waActionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 7,
+    borderRadius: radii.sm,
+    backgroundColor: colors.successSoft,
+  },
+  waActionLabel: {
+    fontSize: typography.sizes.xs,
+    fontWeight: typography.weights.semibold,
+    color: colors.successAccent,
+  },
+  editActionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 7,
+    borderRadius: radii.sm,
+    backgroundColor: colors.primarySoft,
+  },
+  editActionLabel: {
+    fontSize: typography.sizes.xs,
+    fontWeight: typography.weights.semibold,
+    color: colors.primaryDark,
+  },
+  totalFooterCard: {
+    marginTop: spacing.xs,
+    padding: spacing.sm,
+    backgroundColor: colors.surfaceMuted,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  totalFooterLeft: {
+    gap: 4,
+    flex: 1,
+  },
+  totalFooterTitle: {
+    fontSize: typography.sizes.xs,
+    fontWeight: typography.weights.bold,
+    color: colors.textPrimary,
+    letterSpacing: 0.4,
+  },
+  submittedChip: {
+    alignSelf: 'flex-start',
+    backgroundColor: colors.successSoft,
+    paddingHorizontal: spacing.xs,
+    paddingVertical: 2,
+    borderRadius: radii.full,
+  },
+  submittedChipText: {
+    fontSize: 10,
+    fontWeight: typography.weights.bold,
+    color: colors.successAccent,
+  },
+  totalFooterAmount: {
+    fontSize: typography.sizes.xl,
+    fontWeight: typography.weights.bold,
+    color: colors.primary,
+  },
+  pressed: {
+    opacity: 0.84,
   },
 });

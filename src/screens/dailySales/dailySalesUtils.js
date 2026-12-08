@@ -195,7 +195,6 @@ export const DEFAULT_OVERVIEW_DATA = {
   lastHourSales: 0,
   shiftMinutes: 145,
   shiftSeconds: 0,
-  perfectTimeSeconds: 15,
   pulledCars: 4,
   carsOver430: 0,
   carsOver430Total: 0,
@@ -947,7 +946,6 @@ export function buildViewShiftReportData(rawShift) {
 
   const shiftMins = Number(rawShift.overview?.shiftMinutes ?? 145);
   const shiftSecs = Number(rawShift.overview?.shiftSeconds ?? 0);
-  const perfSecs = Number(rawShift.overview?.perfectTimeSeconds ?? 15);
   const pulledCars = Number(rawShift.overview?.pulledCars ?? 4);
   const carsOver430 = Number(rawShift.overview?.carsOver430 ?? 0);
   const carsOver430Total = Number(rawShift.overview?.carsOver430Total ?? 0);
@@ -957,11 +955,6 @@ export function buildViewShiftReportData(rawShift) {
       metric: `${shiftName} overall service time`,
       desc: 'Average overall shift service time',
       value: `${shiftMins} min ${shiftSecs} sec`,
-    },
-    {
-      metric: 'Perfect Time',
-      desc: 'Goal time: 90% execution',
-      value: `${perfSecs} sec`,
     },
     {
       metric: 'Pulled Cars',

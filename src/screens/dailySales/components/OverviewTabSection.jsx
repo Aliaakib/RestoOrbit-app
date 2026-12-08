@@ -276,18 +276,6 @@ export function OverviewTabSection({
 
         <View style={styles.metricRow}>
           <View style={styles.metricInfo}>
-            <Text style={styles.metricName}>Perfect Time</Text>
-            <Text style={styles.metricDesc}>Goal time: 90% execution</Text>
-          </View>
-          <SmallNumberUnitInput
-            value={overviewData.perfectTimeSeconds ?? 0}
-            unit="sec"
-            onChange={(v) => onUpdateOverview({ perfectTimeSeconds: v })}
-          />
-        </View>
-
-        <View style={styles.metricRow}>
-          <View style={styles.metricInfo}>
             <Text style={styles.metricName}>Pulled Cars</Text>
             <Text style={styles.metricDesc}>Drive-thru vehicles held forward</Text>
           </View>

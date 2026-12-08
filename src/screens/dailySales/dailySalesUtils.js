@@ -541,23 +541,23 @@ export function normalizeSafeCountData(rawSafeCount) {
   const coins =
     Array.isArray(sc.coins) && sc.coins.length > 0
       ? sc.coins.map((c, idx) => {
-          const def =
-            DEFAULT_SAFE_COINS.find(
-              (d) => d.id === c.id || Number(d.denom) === Number(c.denom)
-            ) ||
-            DEFAULT_SAFE_COINS[idx] ||
-            {};
-          const name = c.name || c.label || def.name || '';
-          const rollDesc = c.rollDesc || c.sublabel || def.rollDesc || '';
-          return {
-            ...def,
-            ...c,
-            name,
-            label: c.label || name,
-            rollDesc,
-            sublabel: c.sublabel || rollDesc,
-          };
-        })
+        const def =
+          DEFAULT_SAFE_COINS.find(
+            (d) => d.id === c.id || Number(d.denom) === Number(c.denom)
+          ) ||
+          DEFAULT_SAFE_COINS[idx] ||
+          {};
+        const name = c.name || c.label || def.name || '';
+        const rollDesc = c.rollDesc || c.sublabel || def.rollDesc || '';
+        return {
+          ...def,
+          ...c,
+          name,
+          label: c.label || name,
+          rollDesc,
+          sublabel: c.sublabel || rollDesc,
+        };
+      })
       : DEFAULT_SAFE_COINS.map((c) => ({ ...c }));
 
   const billsTotal = calculateSafeBillsTotal(bills);
@@ -667,8 +667,8 @@ export function buildWhatsAppMessageFromShift(shift, priorShift = null) {
   const laborCost = Number(shift.overview?.laborCost ?? shift.laborCost ?? 0);
   const laborPct = Number(
     shift.overview?.laborPercent ??
-      shift.laborPercent ??
-      calculateLaborPercent(laborCost, netSales)
+    shift.laborPercent ??
+    calculateLaborPercent(laborCost, netSales)
   );
   const pulledCars = Number(shift.overview?.pulledCars ?? 0);
 
@@ -758,10 +758,10 @@ function evaluateStockStatus(currentQty, totalChange, minimumLimit, criticalLimi
 
 function buildStockMessage(name, status) {
   if (status === 'critical') {
-    return `The change for ${name} has reached its Critical Limit. Please arrange for replenishment immediately.`;
+    return `The change for ${name} has reached its Critical Limit. `;
   }
   if (status === 'low') {
-    return `The change for ${name} has reached its Minimum Limit. Please arrange for additional change for this denomination.`;
+    return `The change for ${name} has reached its Minimum Limit. `;
   }
   return `The change for ${name} is currently in stock and within configured threshold levels.`;
 }
@@ -919,8 +919,8 @@ export function buildViewShiftReportData(rawShift) {
   const laborCost = Number(rawShift.overview?.laborCost ?? rawShift.laborCost ?? 0);
   const laborPercent = Number(
     rawShift.overview?.laborPercent ??
-      rawShift.laborPercent ??
-      calculateLaborPercent(laborCost, netSales)
+    rawShift.laborPercent ??
+    calculateLaborPercent(laborCost, netSales)
   );
   const lastHourSales = isShift2 ? Number(rawShift.overview?.lastHourSales ?? 0) : null;
   const traineesCount = Number(rawShift.overview?.traineesCount ?? 0);
@@ -985,7 +985,7 @@ export function buildViewShiftReportData(rawShift) {
           : Number(aggregatedCashOnHand.toFixed(2)),
       overShort:
         rawShift.totals?.totalCashOverShort !== undefined &&
-        rawShift.totals?.totalCashOverShort !== null
+          rawShift.totals?.totalCashOverShort !== null
           ? Number(rawShift.totals.totalCashOverShort)
           : rawShift.cashOverShort !== undefined
             ? Number(rawShift.cashOverShort)

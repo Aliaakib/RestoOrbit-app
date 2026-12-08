@@ -193,12 +193,12 @@ export const DEFAULT_OVERVIEW_DATA = {
   netSales: 2282.88,
   laborCost: 660.18,
   lastHourSales: 0,
-  peakMinutes: 153,
-  peakSeconds: 0,
   shiftMinutes: 145,
   shiftSeconds: 0,
   perfectTimeSeconds: 15,
   pulledCars: 4,
+  carsOver430: 0,
+  carsOver430Total: 0,
   traineesCount: 3,
   thisYearSales: 1878.78,
   lastYearSales: 1548.22,
@@ -750,9 +750,8 @@ function evaluateStockStatus(currentQty, totalChange, minimumLimit, criticalLimi
   const crit = Math.max(0, Number(criticalLimit) || 0);
   const qty = Math.max(0, Number(currentQty) || 0);
   if (total <= 0) return 'ok';
-  const remainingQty = total - qty;
-  if (crit > 0 && remainingQty <= crit) return 'critical';
-  if (min > 0 && remainingQty <= min) return 'low';
+  if (crit > 0 && qty <= crit) return 'critical';
+  if (min > 0 && qty <= min) return 'low';
   return 'ok';
 }
 
@@ -794,6 +793,8 @@ export function evaluateLocalChangeReport({ safeCountData, changeConfig = null }
         currentQty,
         minimumLimit,
         criticalLimit,
+        assignedValue: Number((assignedQty * denomVal).toFixed(2)),
+        currentValue: Number((currentQty * denomVal).toFixed(2)),
         status,
         message: buildStockMessage(item.name, status),
       };
@@ -831,12 +832,31 @@ export function evaluateLocalChangeReport({ safeCountData, changeConfig = null }
         thresholdQty,
         minimumLimit,
         criticalLimit,
+        assignedValue: Number((assignedQty * rollValue).toFixed(2)),
+        currentValue: Number(
+          ((hasRolls ? rollsQty * rollValue : 0) + looseQty * coinDenom).toFixed(2)
+        ),
         status,
         message: buildStockMessage(item.name, status),
       };
     });
 
-  return { coinRows, noteRows };
+  const allRows = [...coinRows, ...noteRows];
+  const assignedTotal = Number(allRows.reduce((s, r) => s + (r.assignedValue || 0), 0).toFixed(2));
+  const totalBills = calculateSafeBillsTotal(bills);
+  const coinBreakdown = calculateSafeCoinsBreakdown(coins);
+  const currentTotal = Number((totalBills + coinBreakdown.totalCoins).toFixed(2));
+
+  return {
+    coinRows,
+    noteRows,
+    summary: {
+      assignedTotal,
+      currentTotal,
+      totalBills,
+      totalCoins: coinBreakdown.totalCoins,
+    },
+  };
 }
 
 export function buildViewShiftReportData(rawShift) {
@@ -925,19 +945,14 @@ export function buildViewShiftReportData(rawShift) {
   const lastHourSales = isShift2 ? Number(rawShift.overview?.lastHourSales ?? 0) : null;
   const traineesCount = Number(rawShift.overview?.traineesCount ?? 0);
 
-  const peakMins = Number(rawShift.overview?.peakMinutes ?? 153);
-  const peakSecs = Number(rawShift.overview?.peakSeconds ?? 0);
   const shiftMins = Number(rawShift.overview?.shiftMinutes ?? 145);
   const shiftSecs = Number(rawShift.overview?.shiftSeconds ?? 0);
   const perfSecs = Number(rawShift.overview?.perfectTimeSeconds ?? 15);
   const pulledCars = Number(rawShift.overview?.pulledCars ?? 4);
+  const carsOver430 = Number(rawShift.overview?.carsOver430 ?? 0);
+  const carsOver430Total = Number(rawShift.overview?.carsOver430Total ?? 0);
 
   const serviceMetrics = [
-    {
-      metric: '11:30–1:30 peak service window',
-      desc: 'Average time for peak service window',
-      value: `${peakMins} min ${peakSecs} sec`,
-    },
     {
       metric: `${shiftName} overall service time`,
       desc: 'Average overall shift service time',
@@ -952,6 +967,11 @@ export function buildViewShiftReportData(rawShift) {
       metric: 'Pulled Cars',
       desc: 'Drive-thru vehicles held forward',
       value: `${pulledCars} cars`,
+    },
+    {
+      metric: 'Cars Over 4:30',
+      desc: 'Drive-thru cars over 4:30',
+      value: `${carsOver430} OVER ${carsOver430Total}`,
     },
   ];
 

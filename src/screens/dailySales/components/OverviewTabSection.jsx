@@ -256,26 +256,6 @@ export function OverviewTabSection({
 
         <View style={styles.metricRow}>
           <View style={styles.metricInfo}>
-            <Text style={styles.metricName}>11:30–1:30 service</Text>
-            <Text style={styles.metricDesc}>Average time for peak service window</Text>
-          </View>
-          <View style={styles.timePair}>
-            <SmallNumberUnitInput
-              value={overviewData.peakMinutes ?? 0}
-              unit="min"
-              onChange={(v) => onUpdateOverview({ peakMinutes: v })}
-            />
-            <SmallNumberUnitInput
-              value={overviewData.peakSeconds ?? 0}
-              unit="sec"
-              max={59}
-              onChange={(v) => onUpdateOverview({ peakSeconds: v })}
-            />
-          </View>
-        </View>
-
-        <View style={styles.metricRow}>
-          <View style={styles.metricInfo}>
             <Text style={styles.metricName}>{shiftName}</Text>
             <Text style={styles.metricDesc}>Average overall shift service time</Text>
           </View>
@@ -306,7 +286,7 @@ export function OverviewTabSection({
           />
         </View>
 
-        <View style={[styles.metricRow, styles.metricRowLast]}>
+        <View style={styles.metricRow}>
           <View style={styles.metricInfo}>
             <Text style={styles.metricName}>Pulled Cars</Text>
             <Text style={styles.metricDesc}>Drive-thru vehicles held forward</Text>
@@ -315,6 +295,40 @@ export function OverviewTabSection({
             value={overviewData.pulledCars ?? 0}
             onChange={(v) => onUpdateOverview({ pulledCars: v })}
           />
+        </View>
+
+        <View style={[styles.metricRow, styles.metricRowLast]}>
+          <View style={styles.metricInfo}>
+            <Text style={styles.metricName}>Cars Over 4:30</Text>
+            <Text style={styles.metricDesc}>Drive-thru cars over 4:30</Text>
+          </View>
+          <View style={styles.overPair}>
+            <TextInput
+              value={String(overviewData.carsOver430 ?? 0)}
+              onChangeText={(txt) => {
+                const cleaned = txt.replace(/[^0-9]/g, '');
+                const parsed = cleaned === '' ? 0 : Number.parseInt(cleaned, 10);
+                onUpdateOverview({ carsOver430: Number.isNaN(parsed) ? 0 : Math.max(0, parsed) });
+              }}
+              keyboardType="number-pad"
+              selectTextOnFocus
+              accessibilityLabel="Cars over 4:30 count"
+              style={styles.overInput}
+            />
+            <Text style={styles.overText}>OVER</Text>
+            <TextInput
+              value={String(overviewData.carsOver430Total ?? 0)}
+              onChangeText={(txt) => {
+                const cleaned = txt.replace(/[^0-9]/g, '');
+                const parsed = cleaned === '' ? 0 : Number.parseInt(cleaned, 10);
+                onUpdateOverview({ carsOver430Total: Number.isNaN(parsed) ? 0 : Math.max(0, parsed) });
+              }}
+              keyboardType="number-pad"
+              selectTextOnFocus
+              accessibilityLabel="Cars over 4:30 total"
+              style={styles.overInput}
+            />
+          </View>
         </View>
 
         <Text style={styles.metricCaption}>
@@ -828,5 +842,29 @@ const styles = StyleSheet.create({
     padding: spacing.sm,
     fontSize: typography.sizes.sm,
     color: colors.textPrimary,
+  },
+  overPair: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  overInput: {
+    width: 52,
+    height: 34,
+    borderRadius: radii.sm,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    textAlign: 'center',
+    fontSize: typography.sizes.sm,
+    fontWeight: typography.weights.bold,
+    color: colors.textPrimary,
+    paddingHorizontal: 6,
+  },
+  overText: {
+    fontSize: 11,
+    fontWeight: typography.weights.bold,
+    color: colors.textSecondary,
+    letterSpacing: 0.5,
   },
 });

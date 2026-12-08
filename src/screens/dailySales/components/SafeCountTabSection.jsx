@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { AppCard } from '@/components/ui/AppCard';
 import { ChangeReportModal } from '@/screens/dailySales/components/ChangeReportModal';
@@ -7,7 +7,9 @@ import { ShiftDenomInputRow } from '@/screens/dailySales/components/ShiftDenomIn
 import {
   calculateSafeBillsTotal,
   calculateSafeCoinsBreakdown,
+  evaluateLocalChangeReport,
 } from '@/screens/dailySales/dailySalesUtils';
+import { dailySalesService } from '@/services/api/dailySalesService';
 import { colors } from '@/theme/colors';
 import { radii, spacing } from '@/theme/spacing';
 import { typography } from '@/theme/typography';
@@ -59,6 +61,27 @@ export function SafeCountTabSection({
   storeCode,
 }) {
   const [changeReportOpen, setChangeReportOpen] = useState(false);
+  const [storeChangeConfig, setStoreChangeConfig] = useState(null);
+
+  useEffect(() => {
+    let mounted = true;
+    if (!storeId) {
+      return undefined;
+    }
+    dailySalesService
+      .getStoreChangeConfig(storeId)
+      .then((cfg) => {
+        if (mounted) setStoreChangeConfig(cfg);
+      })
+      .catch(() => {
+        if (mounted) setStoreChangeConfig(null);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [storeId]);
+
+  const effectiveChangeConfig = storeId ? storeChangeConfig : null;
 
   const bills = useMemo(() => safeCountData?.bills || [], [safeCountData?.bills]);
   const coins = useMemo(() => safeCountData?.coins || [], [safeCountData?.coins]);
@@ -70,6 +93,21 @@ export function SafeCountTabSection({
   const variance = Number((totalSafeCount - priorShiftBaseline).toFixed(2));
   const isPositive = variance > 0;
   const isNegative = variance < 0;
+
+  const { criticalCount, minimumCount, totalAlertCount } = useMemo(() => {
+    const evaluated = evaluateLocalChangeReport({
+      safeCountData,
+      changeConfig: effectiveChangeConfig,
+    });
+    const allRows = [...(evaluated.coinRows || []), ...(evaluated.noteRows || [])];
+    const crit = allRows.filter((r) => r.status === 'critical').length;
+    const min = allRows.filter((r) => r.status === 'low').length;
+    return {
+      criticalCount: crit,
+      minimumCount: min,
+      totalAlertCount: crit + min,
+    };
+  }, [safeCountData, effectiveChangeConfig]);
 
   function handleUpdateBillQty(billId, newQty) {
     const updated = bills.map((b) => (b.id === billId ? { ...b, qty: newQty } : b));
@@ -94,10 +132,53 @@ export function SafeCountTabSection({
         <Pressable
           accessibilityRole="button"
           onPress={() => setChangeReportOpen(true)}
-          style={({ pressed }) => [styles.changeReportBtn, pressed && styles.pressed]}
+          style={({ pressed }) => [
+            styles.changeReportBtn,
+            criticalCount > 0
+              ? styles.changeReportBtnCritical
+              : minimumCount > 0
+                ? styles.changeReportBtnWarning
+                : null,
+            pressed && styles.pressed,
+          ]}
         >
-          <Ionicons name="document-text-outline" size={15} color={colors.primary} />
-          <Text style={styles.changeReportText}>Change Report</Text>
+          <Ionicons
+            name="document-text-outline"
+            size={15}
+            color={
+              criticalCount > 0
+                ? colors.danger
+                : minimumCount > 0
+                  ? colors.warningDark
+                  : colors.primary
+            }
+          />
+          <Text
+            style={[
+              styles.changeReportText,
+              criticalCount > 0
+                ? { color: colors.danger }
+                : minimumCount > 0
+                  ? { color: colors.warningDark }
+                  : null,
+            ]}
+          >
+            Change Report
+          </Text>
+          {totalAlertCount > 0 ? (
+            <View style={styles.badgeGroup}>
+              {criticalCount > 0 ? (
+                <View style={[styles.countPill, styles.countPillCritical]}>
+                  <Text style={styles.countPillText}>{criticalCount}</Text>
+                </View>
+              ) : null}
+              {minimumCount > 0 ? (
+                <View style={[styles.countPill, styles.countPillWarning]}>
+                  <Text style={styles.countPillText}>{minimumCount}</Text>
+                </View>
+              ) : null}
+            </View>
+          ) : null}
         </Pressable>
       </View>
 
@@ -232,6 +313,7 @@ export function SafeCountTabSection({
         storeId={storeId}
         storeName={storeName}
         storeCode={storeCode}
+        changeConfig={effectiveChangeConfig}
       />
     </View>
   );
@@ -271,10 +353,41 @@ const styles = StyleSheet.create({
     borderColor: colors.primary,
     backgroundColor: colors.surface,
   },
+  changeReportBtnCritical: {
+    borderColor: colors.danger,
+  },
+  changeReportBtnWarning: {
+    borderColor: colors.warningDark,
+  },
   changeReportText: {
     fontSize: typography.sizes.xs,
     fontWeight: typography.weights.bold,
     color: colors.primary,
+  },
+  badgeGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginLeft: 2,
+  },
+  countPill: {
+    minWidth: 18,
+    height: 18,
+    paddingHorizontal: 5,
+    borderRadius: 999,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  countPillCritical: {
+    backgroundColor: colors.danger,
+  },
+  countPillWarning: {
+    backgroundColor: colors.warningDark,
+  },
+  countPillText: {
+    fontSize: 10,
+    fontWeight: typography.weights.bold,
+    color: '#FFFFFF',
   },
   tableCard: {
     padding: 0,

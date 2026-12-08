@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { AppButton } from '@/components/ui/AppButton';
 import { StatusBadge } from '@/components/ui/StatusBadge';
@@ -18,18 +18,27 @@ const STATUS_META = {
 /**
  * Read-Only Change Report Modal mirroring ChangeReportDialog.jsx.
  */
-export function ChangeReportModal({ visible, onClose, safeCountData, storeId, storeName, storeCode }) {
+export function ChangeReportModal({
+  visible,
+  onClose,
+  safeCountData,
+  storeId,
+  storeName,
+  storeCode,
+  changeConfig = null,
+}) {
   const [loading, setLoading] = useState(false);
-  const [report, setReport] = useState(() => evaluateLocalChangeReport({ safeCountData }));
+  const [report, setReport] = useState(() =>
+    evaluateLocalChangeReport({ safeCountData, changeConfig })
+  );
   const [selectedItem, setSelectedItem] = useState(null);
+  const [viewAlertOpen, setViewAlertOpen] = useState(false);
 
   useEffect(() => {
     if (!visible) {
-      setSelectedItem(null);
-      return;
+      return undefined;
     }
     let mounted = true;
-    setLoading(true);
     dailySalesService
       .evaluateChangeReport({
         storeId,
@@ -41,11 +50,11 @@ export function ChangeReportModal({ visible, onClose, safeCountData, storeId, st
         if (res && Array.isArray(res.coinRows) && Array.isArray(res.noteRows)) {
           setReport(res);
         } else {
-          setReport(evaluateLocalChangeReport({ safeCountData }));
+          setReport(evaluateLocalChangeReport({ safeCountData, changeConfig }));
         }
       })
       .catch(() => {
-        if (mounted) setReport(evaluateLocalChangeReport({ safeCountData }));
+        if (mounted) setReport(evaluateLocalChangeReport({ safeCountData, changeConfig }));
       })
       .finally(() => {
         if (mounted) setLoading(false);
@@ -54,7 +63,36 @@ export function ChangeReportModal({ visible, onClose, safeCountData, storeId, st
     return () => {
       mounted = false;
     };
-  }, [visible, storeId, safeCountData]);
+  }, [visible, storeId, safeCountData, changeConfig]);
+
+  function handleCloseModal() {
+    setSelectedItem(null);
+    setViewAlertOpen(false);
+    onClose();
+  }
+
+  const viewAlertSummary = useMemo(() => {
+    const localFallback = evaluateLocalChangeReport({ safeCountData, changeConfig });
+    const assignedTotal = Number(
+      report?.summary?.assignedTotal ?? localFallback.summary?.assignedTotal ?? 0
+    );
+    const currentTotal = Number(
+      report?.summary?.currentTotal ?? localFallback.summary?.currentTotal ?? 0
+    );
+    const remainingAmount = Math.max(0, Number((assignedTotal - currentTotal).toFixed(2)));
+    const allRows = [...(report?.coinRows || []), ...(report?.noteRows || [])];
+    const hasCritical = allRows.some((r) => r.status === 'critical');
+    const hasLow = allRows.some((r) => r.status === 'low');
+    const severity = hasCritical ? 'critical' : hasLow || remainingAmount > 0 ? 'low' : 'ok';
+
+    return {
+      assignedTotal,
+      currentTotal,
+      remainingAmount,
+      hasRemaining: remainingAmount > 0,
+      severity,
+    };
+  }, [report, safeCountData, changeConfig]);
 
   function renderSection(title, rows) {
     return (
@@ -80,7 +118,6 @@ export function ChangeReportModal({ visible, onClose, safeCountData, storeId, st
                 <Text style={styles.rowSub}>{row.sublabel}</Text>
               </View>
               <View style={styles.rowRight}>
-                <StatusBadge label={meta.label} tone={meta.tone} />
                 <Ionicons name="eye-outline" size={16} color={colors.textSecondary} />
               </View>
             </Pressable>
@@ -91,7 +128,7 @@ export function ChangeReportModal({ visible, onClose, safeCountData, storeId, st
   }
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={handleCloseModal}>
       <View style={styles.backdrop}>
         <View style={styles.sheet}>
           <View style={styles.header}>
@@ -101,7 +138,7 @@ export function ChangeReportModal({ visible, onClose, safeCountData, storeId, st
                 {storeName || 'Store'} {storeCode ? `• #${storeCode}` : ''}
               </Text>
             </View>
-            <Pressable onPress={onClose} hitSlop={10} accessibilityRole="button">
+            <Pressable onPress={handleCloseModal} hitSlop={10} accessibilityRole="button">
               <Ionicons name="close" size={22} color={colors.textSecondary} />
             </Pressable>
           </View>
@@ -113,12 +150,140 @@ export function ChangeReportModal({ visible, onClose, safeCountData, storeId, st
           ) : null}
 
           <ScrollView style={styles.scroll} showsVerticalScrollIndicator={false}>
+            <View style={styles.inventoryHeaderRow}>
+              <Text style={styles.inventoryTitle}>Denomination Inventory</Text>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setViewAlertOpen(true)}
+                style={[
+                  styles.viewAlertBtn,
+                  {
+                    borderColor:
+                      viewAlertSummary.severity === 'critical'
+                        ? colors.danger
+                        : viewAlertSummary.severity === 'low'
+                          ? colors.warningDark
+                          : colors.primary,
+                  },
+                ]}
+              >
+                <Ionicons
+                  name={viewAlertSummary.severity === 'ok' ? 'checkmark-circle' : 'warning'}
+                  size={14}
+                  color={
+                    viewAlertSummary.severity === 'critical'
+                      ? colors.danger
+                      : viewAlertSummary.severity === 'low'
+                        ? colors.warningDark
+                        : colors.primary
+                  }
+                />
+                <Text
+                  style={[
+                    styles.viewAlertText,
+                    {
+                      color:
+                        viewAlertSummary.severity === 'critical'
+                          ? colors.danger
+                          : viewAlertSummary.severity === 'low'
+                            ? colors.warningDark
+                            : colors.primary,
+                    },
+                  ]}
+                >
+                  View Alert
+                </Text>
+              </Pressable>
+            </View>
             {renderSection('Coins & Rolls', report.coinRows)}
             {renderSection('Notes (Bills)', report.noteRows)}
           </ScrollView>
 
-          <AppButton label="Close" onPress={onClose} style={styles.closeBtn} />
+          <AppButton label="Close" onPress={handleCloseModal} style={styles.closeBtn} />
         </View>
+
+        {/* Overall Remaining Change Alert Popup */}
+        {viewAlertOpen ? (
+          <View style={styles.alertOverlay}>
+            <View
+              style={[
+                styles.alertCard,
+                {
+                  borderTopColor:
+                    viewAlertSummary.severity === 'critical'
+                      ? colors.danger
+                      : viewAlertSummary.severity === 'low'
+                        ? colors.warningDark
+                        : colors.successAccent,
+                },
+              ]}
+            >
+              <View style={styles.alertHeader}>
+                <Text style={styles.alertTitle}>Change Replenishment Alert</Text>
+                <Pressable onPress={() => setViewAlertOpen(false)} hitSlop={8}>
+                  <Ionicons name="close" size={18} color={colors.textSecondary} />
+                </Pressable>
+              </View>
+
+              <View
+                style={[
+                  styles.remainingCard,
+                  {
+                    backgroundColor:
+                      viewAlertSummary.severity === 'critical'
+                        ? colors.dangerSoft
+                        : viewAlertSummary.severity === 'low'
+                          ? colors.warningSoft
+                          : colors.surfaceMuted,
+                    borderColor:
+                      viewAlertSummary.severity === 'critical'
+                        ? colors.danger
+                        : viewAlertSummary.severity === 'low'
+                          ? colors.warningDark
+                          : colors.border,
+                  },
+                ]}
+              >
+                <View style={styles.remainingTopRow}>
+                  <Text style={styles.remainingLabel}>
+                    {viewAlertSummary.hasRemaining
+                      ? 'Remaining Change Required'
+                      : 'Change Level Sufficient'}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.remainingAmount,
+                      {
+                        color:
+                          viewAlertSummary.severity === 'critical'
+                            ? colors.danger
+                            : viewAlertSummary.severity === 'low'
+                              ? colors.warningDark
+                              : colors.successAccent,
+                      },
+                    ]}
+                  >
+                    ${viewAlertSummary.remainingAmount.toFixed(2)}
+                  </Text>
+                </View>
+
+                <View style={styles.remainingDivider} />
+
+                <Text style={styles.remainingMessage}>
+                  {viewAlertSummary.hasRemaining
+                    ? `Your safe currently has $${viewAlertSummary.remainingAmount.toFixed(2)} in remaining change needed. Please arrange to bring back $${viewAlertSummary.remainingAmount.toFixed(2)} to restore the safe change balance.`
+                    : 'Your safe change balance is complete. No remaining change needs to be brought back at this time.'}
+                </Text>
+              </View>
+
+              <AppButton
+                label="Close"
+                onPress={() => setViewAlertOpen(false)}
+                style={styles.dismissBtn}
+              />
+            </View>
+          </View>
+        ) : null}
 
         {/* Nested Item Detail Popup */}
         {selectedItem ? (
@@ -320,5 +485,60 @@ const styles = StyleSheet.create({
   },
   dismissBtn: {
     minHeight: 42,
+  },
+  inventoryHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: spacing.sm,
+  },
+  inventoryTitle: {
+    fontSize: typography.sizes.sm,
+    fontWeight: typography.weights.bold,
+    color: colors.textPrimary,
+  },
+  viewAlertBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 6,
+    borderRadius: radii.sm,
+    borderWidth: 1,
+    backgroundColor: colors.surface,
+  },
+  viewAlertText: {
+    fontSize: typography.sizes.xs,
+    fontWeight: typography.weights.bold,
+  },
+  remainingCard: {
+    borderRadius: radii.md,
+    borderWidth: 1,
+    padding: spacing.sm,
+    gap: spacing.xs,
+  },
+  remainingTopRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'baseline',
+  },
+  remainingLabel: {
+    fontSize: typography.sizes.xs,
+    fontWeight: typography.weights.bold,
+    color: colors.textPrimary,
+  },
+  remainingAmount: {
+    fontSize: typography.sizes.lg,
+    fontWeight: typography.weights.extrabold,
+  },
+  remainingDivider: {
+    height: 1,
+    backgroundColor: colors.border,
+    opacity: 0.6,
+  },
+  remainingMessage: {
+    fontSize: typography.sizes.xs,
+    lineHeight: 19,
+    color: colors.textPrimary,
   },
 });

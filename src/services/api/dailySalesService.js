@@ -601,6 +601,18 @@ export const dailySalesService = {
     return INITIAL_CASHIERS.filter((c) => c.status === 'Active');
   },
 
+  async getStoreChangeConfig(storeId) {
+    if (!env.isDemoApiMode && storeId) {
+      try {
+        const res = await httpClient.get(`/stores/${storeId}/change-config`);
+        return res?.data || res || null;
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  },
+
   async evaluateChangeReport({ storeId, bills = [], coins = [] }) {
     if (!env.isDemoApiMode && storeId) {
       try {

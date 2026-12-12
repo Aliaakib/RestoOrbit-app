@@ -193,6 +193,8 @@ export const DEFAULT_OVERVIEW_DATA = {
   netSales: 2282.88,
   laborCost: 660.18,
   lastHourSales: 0,
+  frontTimerMinutes: 15,
+  frontTimerSeconds: 0,
   shiftMinutes: 145,
   shiftSeconds: 0,
   pulledCars: 4,
@@ -671,10 +673,14 @@ export function buildWhatsAppMessageFromShift(shift, priorShift = null) {
   );
   const pulledCars = Number(shift.overview?.pulledCars ?? 0);
 
-  const peakTimer = formatWaTimer(shift.overview?.peakMinutes, shift.overview?.peakSeconds);
+  const frontTimer = formatWaTimer(
+    shift.overview?.frontTimerMinutes ?? shift.overview?.peakMinutes,
+    shift.overview?.frontTimerSeconds ?? shift.overview?.peakSeconds
+  );
   const dtTimer = formatWaTimer(shift.overview?.shiftMinutes, shift.overview?.shiftSeconds);
-  const perfectExec = Number(shift.overview?.perfectTimeSeconds ?? 0);
-  const dtDisplay = `${dtTimer} ${perfectExec}/100%`;
+  const carsOver430 = Number(shift.overview?.carsOver430 ?? 0);
+  const carsOver430Total = Number(shift.overview?.carsOver430Total ?? 0);
+  const dtDisplay = `${dtTimer} ${carsOver430}/${carsOver430Total}%`;
 
   const safeCount = Number(shift.safeCount?.totalSafeCount ?? shift.safeCount ?? 0);
   const priorSafeTotal = priorShift?.safeCount?.totalSafeCount ?? priorShift?.safeCount;
@@ -690,7 +696,7 @@ export function buildWhatsAppMessageFromShift(shift, priorShift = null) {
       `Lunch: ${formatWaUsd(netSales)}`,
       `DT: ${dtDisplay}`,
       `Cars Pulled ${pulledCars}`,
-      `Front Timer: ${peakTimer}`,
+      `Front Timer: ${frontTimer}`,
       `Labor ${laborPct.toFixed(2)}%`,
       `Safe Count: ${formatWaUsd(safeCount)}`,
       `SafeCount Variance: ${formatWaSignedUsd(safeVariance)}`,
@@ -717,7 +723,7 @@ export function buildWhatsAppMessageFromShift(shift, priorShift = null) {
     `This Year: ${formatWaUsd(thisYearSales)}`,
     `Last Year: ${formatWaUsd(lastYearSales)}`,
     `Variance: ${formatWaSignedUsd(yearlyVariance)}`,
-    `Front Timer: ${peakTimer}`,
+    `Front Timer: ${frontTimer}`,
     `Deposit: ${formatWaUsd(deposit)}`,
     `Over/Short: ${formatWaSignedUsd(overShort)}`,
     `SafeCount: ${formatWaUsd(safeCount)}`,
@@ -944,6 +950,8 @@ export function buildViewShiftReportData(rawShift) {
   const lastHourSales = isShift2 ? Number(rawShift.overview?.lastHourSales ?? 0) : null;
   const traineesCount = Number(rawShift.overview?.traineesCount ?? 0);
 
+  const frontTimerMins = Number(rawShift.overview?.frontTimerMinutes ?? rawShift.overview?.peakMinutes ?? 0);
+  const frontTimerSecs = Number(rawShift.overview?.frontTimerSeconds ?? rawShift.overview?.peakSeconds ?? 0);
   const shiftMins = Number(rawShift.overview?.shiftMinutes ?? 145);
   const shiftSecs = Number(rawShift.overview?.shiftSeconds ?? 0);
   const pulledCars = Number(rawShift.overview?.pulledCars ?? 4);
@@ -951,6 +959,11 @@ export function buildViewShiftReportData(rawShift) {
   const carsOver430Total = Number(rawShift.overview?.carsOver430Total ?? 0);
 
   const serviceMetrics = [
+    {
+      metric: 'Front Timer',
+      desc: 'Average front counter service time',
+      value: `${frontTimerMins} min ${frontTimerSecs} sec`,
+    },
     {
       metric: `${shiftName} overall service time`,
       desc: 'Average overall shift service time',

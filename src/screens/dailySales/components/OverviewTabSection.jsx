@@ -256,6 +256,26 @@ export function OverviewTabSection({
 
         <View style={styles.metricRow}>
           <View style={styles.metricInfo}>
+            <Text style={styles.metricName}>Front Timer</Text>
+            <Text style={styles.metricDesc}>Average front counter service time</Text>
+          </View>
+          <View style={styles.timePair}>
+            <SmallNumberUnitInput
+              value={overviewData.frontTimerMinutes ?? overviewData.peakMinutes ?? 0}
+              unit="min"
+              onChange={(v) => onUpdateOverview({ frontTimerMinutes: v })}
+            />
+            <SmallNumberUnitInput
+              value={overviewData.frontTimerSeconds ?? overviewData.peakSeconds ?? 0}
+              unit="sec"
+              max={59}
+              onChange={(v) => onUpdateOverview({ frontTimerSeconds: v })}
+            />
+          </View>
+        </View>
+
+        <View style={styles.metricRow}>
+          <View style={styles.metricInfo}>
             <Text style={styles.metricName}>{shiftName}</Text>
             <Text style={styles.metricDesc}>Average overall shift service time</Text>
           </View>

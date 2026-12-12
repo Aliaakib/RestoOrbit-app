@@ -322,7 +322,7 @@ export const dailySalesService = {
     }
     dates.reverse();
 
-    const shiftTypes = shift === 'All' ? ['Shift 2', 'Shift 1'] : [shift];
+    const shiftTypes = shift === 'All' ? ['Shift 1', 'Shift 2'] : [shift];
     const records = [];
 
     dates.forEach((ymd) => {

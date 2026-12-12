@@ -152,8 +152,28 @@ export function DailySalesScreen({ navigation }) {
   const filteredRecords = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const list = dashboardData.records || [];
-    if (!q) return list;
-    return list.filter(
+
+    // Guarantee Shift 1 is always listed before Shift 2 for each date & store
+    const groupOrder = new Map();
+    const getGroupKey = (r) => `${r.rawDate || r.date || ''}|${r.storeId || r.storeName || ''}`;
+    const getShiftRank = (shiftVal) => {
+      const s = String(shiftVal || '').toLowerCase();
+      if (s.includes('1')) return 1;
+      if (s.includes('2')) return 2;
+      return 3;
+    };
+    list.forEach((r, idx) => {
+      const key = getGroupKey(r);
+      if (!groupOrder.has(key)) groupOrder.set(key, idx);
+    });
+    const ordered = [...list].sort((a, b) => {
+      const groupDiff = groupOrder.get(getGroupKey(a)) - groupOrder.get(getGroupKey(b));
+      if (groupDiff !== 0) return groupDiff;
+      return getShiftRank(a.shift) - getShiftRank(b.shift);
+    });
+
+    if (!q) return ordered;
+    return ordered.filter(
       (r) =>
         String(r.storeName || '').toLowerCase().includes(q) ||
         String(r.manager || '').toLowerCase().includes(q) ||

@@ -36,15 +36,17 @@ export function DailySalesFilterCard({
   const [draftStart, setDraftStart] = useState(filters.startDate);
   const [draftEnd, setDraftEnd] = useState(filters.endDate);
 
+  const canSelectStore = isAdmin || storeOptions.length > 1;
+
   useEffect(() => {
-    setDraftStore(isAdmin ? filters.store : assignedStore?.id || filters.store);
+    setDraftStore(canSelectStore ? filters.store : assignedStore?.id || filters.store);
     setDraftShift(filters.shift || 'All');
     setDraftStart(filters.startDate);
     setDraftEnd(isAdmin ? filters.endDate : filters.startDate);
-  }, [filters, isAdmin, assignedStore?.id]);
+  }, [filters, isAdmin, canSelectStore, assignedStore?.id]);
 
   const selectedStoreLabel =
-    storeOptions.find((s) => String(s.id) === String(isAdmin ? draftStore : assignedStore?.id))
+    storeOptions.find((s) => String(s.id) === String(canSelectStore ? draftStore : assignedStore?.id))
       ?.name ||
     assignedStore?.name ||
     'All Stores';
@@ -56,7 +58,7 @@ export function DailySalesFilterCard({
 
   function handleSubmit() {
     onFilterApply({
-      store: isAdmin ? draftStore : assignedStore?.id || draftStore,
+      store: canSelectStore ? draftStore : assignedStore?.id || draftStore,
       shift: draftShift,
       startDate: draftStart,
       endDate: isAdmin ? draftEnd : draftStart,
@@ -65,7 +67,7 @@ export function DailySalesFilterCard({
 
   function handleReset() {
     const today = new Date();
-    const defaultStore = isAdmin ? 'all' : assignedStore?.id || 'all';
+    const defaultStore = canSelectStore ? 'all' : assignedStore?.id || 'all';
     setDraftStore(defaultStore);
     setDraftShift('All');
     setDraftStart(today);
@@ -108,12 +110,12 @@ export function DailySalesFilterCard({
             <Text style={styles.fieldLabel}>Store Location</Text>
             <Pressable
               accessibilityRole="button"
-              disabled={!isAdmin}
+              disabled={!canSelectStore}
               onPress={() => setStoreModalOpen(true)}
               style={({ pressed }) => [
                 styles.selectorBtn,
-                !isAdmin && styles.selectorDisabled,
-                pressed && isAdmin && styles.pressed,
+                !canSelectStore && styles.selectorDisabled,
+                pressed && canSelectStore && styles.pressed,
               ]}
             >
               <View style={styles.selectorLeft}>
@@ -122,7 +124,7 @@ export function DailySalesFilterCard({
                   {selectedStoreLabel}
                 </Text>
               </View>
-              {isAdmin ? (
+              {canSelectStore ? (
                 <Ionicons name="chevron-down" size={15} color={colors.textMuted} />
               ) : (
                 <Ionicons name="lock-closed-outline" size={14} color={colors.textMuted} />

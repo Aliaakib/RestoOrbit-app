@@ -323,7 +323,7 @@ export function OverviewTabSection({
               accessibilityLabel="Cars over 4:30 count"
               style={styles.overInput}
             />
-            <Text style={styles.overText}>OVER</Text>
+            <Text style={styles.overText}>/</Text>
             <TextInput
               value={String(overviewData.carsOver430Total ?? 0)}
               onChangeText={(txt) => {

@@ -10,7 +10,7 @@ import { SearchFilterBar } from '@/components/ui/SearchFilterBar';
 import { StatCard } from '@/components/ui/StatCard';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { getRoleTone, MODULE_STATUS, USER_ROLE_FILTERS, USER_ROLES } from '@/config/modules';
-import { INITIAL_USERS } from '@/data/mockData';
+import { INITIAL_STORES, INITIAL_USERS } from '@/data/mockData';
 import { colors } from '@/theme/colors';
 import { radii, spacing } from '@/theme/spacing';
 import { typography } from '@/theme/typography';
@@ -28,7 +28,9 @@ export function UsersScreen() {
 
   const [newName, setNewName] = useState('');
   const [newEmail, setNewEmail] = useState('');
-  const [newStoreName, setNewStoreName] = useState('Downtown Bistro (Main)');
+  const [selectedStoreIds, setSelectedStoreIds] = useState(() =>
+    INITIAL_STORES.length > 0 ? [INITIAL_STORES[0].id] : []
+  );
   const [newRole, setNewRole] = useState(USER_ROLES.MANAGER);
   const [formError, setFormError] = useState('');
 
@@ -47,10 +49,13 @@ export function UsersScreen() {
     return users.filter((user) => {
       if (roleFilter !== 'All' && user.role !== roleFilter) return false;
       if (!query) return true;
+      const storeText = Array.isArray(user.storeNames)
+        ? user.storeNames.join(' ').toLowerCase()
+        : (user.storeName || '').toLowerCase();
       return (
         user.name.toLowerCase().includes(query) ||
         user.email.toLowerCase().includes(query) ||
-        user.storeName.toLowerCase().includes(query)
+        storeText.includes(query)
       );
     });
   }, [users, searchQuery, roleFilter]);
@@ -69,6 +74,12 @@ export function UsersScreen() {
     );
   }
 
+  function toggleStoreSelection(storeId) {
+    setSelectedStoreIds((prev) =>
+      prev.includes(storeId) ? prev.filter((id) => id !== storeId) : [...prev, storeId]
+    );
+  }
+
   function handleCreateUser() {
     const emailError = validateEmail(newEmail);
     if (!newName.trim() || emailError) {
@@ -76,19 +87,25 @@ export function UsersScreen() {
       return;
     }
 
+    const assignedStoreObjs = INITIAL_STORES.filter((s) => selectedStoreIds.includes(s.id));
+    const storeNames = assignedStoreObjs.map((s) => s.name);
+
     const created = {
       id: `USR-${Date.now()}`,
       name: newName.trim(),
       email: newEmail.trim().toLowerCase(),
       phoneNumber: '+1 (555) 000-0000',
       role: newRole,
-      storeName: newStoreName.trim() || 'Downtown Bistro (Main)',
+      storeIds: selectedStoreIds,
+      storeNames,
+      storeName: storeNames.length > 0 ? storeNames.join(', ') : 'All Branches / Unassigned',
       status: MODULE_STATUS.ACTIVE,
     };
 
     setUsers((prev) => [created, ...prev]);
     setNewName('');
     setNewEmail('');
+    setSelectedStoreIds(INITIAL_STORES.length > 0 ? [INITIAL_STORES[0].id] : []);
     setFormError('');
     setIsAddModalVisible(false);
   }
@@ -176,7 +193,11 @@ export function UsersScreen() {
         </View>
 
         <View style={styles.userFooter}>
-          <Text style={styles.storeLabel}>{item.storeName}</Text>
+          <Text style={styles.storeLabel}>
+            {Array.isArray(item.storeNames) && item.storeNames.length > 0
+              ? item.storeNames.join(', ')
+              : item.storeName}
+          </Text>
           <Pressable
             accessibilityRole="button"
             onPress={() => handleToggleStatus(item.id)}
@@ -237,12 +258,23 @@ export function UsersScreen() {
               placeholder="alex.r@restoorbit.com"
               keyboardType="email-address"
             />
-            <AppInput
-              label="Assigned Store"
-              value={newStoreName}
-              onChangeText={setNewStoreName}
-              autoCapitalize="words"
-            />
+            <Text style={styles.roleLabel}>Assigned Store(s)</Text>
+            <View style={styles.rolePills}>
+              {INITIAL_STORES.map((storeOption) => {
+                const selected = selectedStoreIds.includes(storeOption.id);
+                return (
+                  <Pressable
+                    key={storeOption.id}
+                    onPress={() => toggleStoreSelection(storeOption.id)}
+                    style={[styles.rolePill, selected && styles.rolePillSelected]}
+                  >
+                    <Text style={[styles.rolePillText, selected && styles.rolePillTextSelected]}>
+                      {selected ? '✓ ' : ''}{storeOption.name}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
 
             <Text style={styles.roleLabel}>Role</Text>
             <View style={styles.rolePills}>

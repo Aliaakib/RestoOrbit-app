@@ -443,6 +443,25 @@ export function checkIsAdminUser(user) {
   return role.includes('admin') || role.includes('owner');
 }
 
+export function resolveAssignedStores(user) {
+  if (Array.isArray(user?.assignedStores) && user.assignedStores.length > 0) {
+    return user.assignedStores
+      .map((s) => ({
+        id: s.id || s.storeId,
+        name: s.name || s.storeName || 'Store',
+        code: s.code || s.storeCode || '',
+      }))
+      .filter((s) => s.id);
+  }
+  if (Array.isArray(user?.assignedStoreIds) && user.assignedStoreIds.length > 0) {
+    return user.assignedStoreIds
+      .map((id) => INITIAL_STORES.find((s) => String(s.id) === String(id)))
+      .filter(Boolean)
+      .map((s) => ({ id: s.id, name: s.name, code: s.code }));
+  }
+  return [resolveAssignedStore(user)];
+}
+
 export function resolveAssignedStore(user) {
   const defaultStore = INITIAL_STORES[0];
   if (!user) return { id: defaultStore.id, name: defaultStore.name, code: defaultStore.code };
@@ -977,7 +996,7 @@ export function buildViewShiftReportData(rawShift) {
     {
       metric: 'Cars Over 4:30',
       desc: 'Drive-thru cars over 4:30',
-      value: `${carsOver430} OVER ${carsOver430Total}`,
+      value: `${carsOver430}/${carsOver430Total}`,
     },
   ];
 

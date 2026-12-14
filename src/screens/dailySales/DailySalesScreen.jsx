@@ -28,6 +28,7 @@ import {
   formatUsaDate,
   formatUsaDateTime,
   resolveAssignedStore,
+  resolveAssignedStores,
 } from '@/screens/dailySales/dailySalesUtils';
 import { dailySalesService } from '@/services/api/dailySalesService';
 import { colors } from '@/theme/colors';
@@ -49,6 +50,8 @@ export function DailySalesScreen({ navigation }) {
   const { user } = useAuth();
   const isAdmin = useMemo(() => checkIsAdminUser(user), [user]);
   const assignedStore = useMemo(() => resolveAssignedStore(user), [user]);
+  const assignedStores = useMemo(() => resolveAssignedStores(user), [user]);
+  const defaultStoreFilter = isAdmin || assignedStores.length > 1 ? 'all' : assignedStore.id;
 
   const [stores, setStores] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -60,7 +63,7 @@ export function DailySalesScreen({ navigation }) {
   const [filters, setFilters] = useState(() => {
     const today = new Date();
     return {
-      store: isAdmin ? 'all' : assignedStore.id,
+      store: defaultStoreFilter,
       shift: 'All',
       startDate: today,
       endDate: today,
@@ -101,14 +104,19 @@ export function DailySalesScreen({ navigation }) {
   }, []);
 
   const storeOptions = useMemo(() => {
-    if (!isAdmin) return [assignedStore];
+    if (!isAdmin) {
+      if (assignedStores.length > 1) {
+        return [{ id: 'all', name: 'All Assigned Stores' }, ...assignedStores];
+      }
+      return [assignedStore];
+    }
     const normalized = stores.map((s) => ({
       id: String(s.id),
       name: s.name || s.displayName || 'Store',
       code: s.code,
     }));
     return [{ id: 'all', name: 'All Stores' }, ...normalized];
-  }, [isAdmin, assignedStore, stores]);
+  }, [isAdmin, assignedStore, assignedStores, stores]);
 
   const loadDashboard = useCallback(async (appliedFilters, isPullRefresh = false) => {
     if (isPullRefresh) {
@@ -142,12 +150,12 @@ export function DailySalesScreen({ navigation }) {
   const handleResetFilters = useCallback(() => {
     const today = new Date();
     setFilters({
-      store: isAdmin ? 'all' : assignedStore.id,
+      store: defaultStoreFilter,
       shift: 'All',
       startDate: today,
       endDate: today,
     });
-  }, [isAdmin, assignedStore.id]);
+  }, [defaultStoreFilter]);
 
   const filteredRecords = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -346,7 +354,7 @@ export function DailySalesScreen({ navigation }) {
             </View>
             <Text style={styles.timingText}>
               {item.shiftTiming}
-              {isAdmin && item.storeName ? `  ·  ${item.storeName}` : ''}
+              {(isAdmin || assignedStores.length > 1) && item.storeName ? `  ·  ${item.storeName}` : ''}
             </Text>
           </View>
 

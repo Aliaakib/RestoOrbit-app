@@ -105,13 +105,13 @@ export const INITIAL_WEB_REGISTERS_DATA = {
 };
 
 export const DEFAULT_SAFE_BILLS = [
-  { id: 'sb-1', denom: 1.0, label: '$1.00', qty: 174 },
-  { id: 'sb-2', denom: 5.0, label: '$5.00', qty: 43 },
-  { id: 'sb-3', denom: 10.0, label: '$10.00', qty: 18 },
-  { id: 'sb-4', denom: 20.0, label: '$20.00', qty: 8 },
-  { id: 'sb-5', denom: 50.0, label: '$50.00', qty: 0 },
-  { id: 'sb-6', denom: 100.0, label: '$100.00', qty: 0 },
-  { id: 'sb-7', denom: 2.0, label: '$2.00', qty: 0 },
+  { id: 'sb-1', denom: 1.0, label: '$1.00', qty: '' },
+  { id: 'sb-2', denom: 5.0, label: '$5.00', qty: '' },
+  { id: 'sb-3', denom: 10.0, label: '$10.00', qty: '' },
+  { id: 'sb-4', denom: 20.0, label: '$20.00', qty: '' },
+  { id: 'sb-5', denom: 50.0, label: '$50.00', qty: '' },
+  { id: 'sb-6', denom: 100.0, label: '$100.00', qty: '' },
+  { id: 'sb-7', denom: 2.0, label: '$2.00', qty: '' },
 ];
 
 export const DEFAULT_SAFE_COINS = [
@@ -122,9 +122,9 @@ export const DEFAULT_SAFE_COINS = [
     denom: 0.25,
     rollValue: 10.0,
     hasRolls: true,
-    looseQty: 12,
+    looseQty: '',
     expected: 5,
-    rollsQty: 14,
+    rollsQty: '',
   },
   {
     id: 'sc-2',
@@ -133,9 +133,9 @@ export const DEFAULT_SAFE_COINS = [
     denom: 0.1,
     rollValue: 5.0,
     hasRolls: true,
-    looseQty: 10,
+    looseQty: '',
     expected: 5,
-    rollsQty: 20,
+    rollsQty: '',
   },
   {
     id: 'sc-3',
@@ -144,9 +144,9 @@ export const DEFAULT_SAFE_COINS = [
     denom: 0.05,
     rollValue: 2.0,
     hasRolls: true,
-    looseQty: 10,
+    looseQty: '',
     expected: 3,
-    rollsQty: 18,
+    rollsQty: '',
   },
   {
     id: 'sc-4',
@@ -155,9 +155,9 @@ export const DEFAULT_SAFE_COINS = [
     denom: 0.01,
     rollValue: 0.5,
     hasRolls: true,
-    looseQty: 50,
+    looseQty: '',
     expected: 3,
-    rollsQty: 17,
+    rollsQty: '',
   },
   {
     id: 'sc-5',
@@ -166,9 +166,9 @@ export const DEFAULT_SAFE_COINS = [
     denom: 1.0,
     rollValue: null,
     hasRolls: false,
-    looseQty: 0,
+    looseQty: '',
     expected: null,
-    rollsQty: 0,
+    rollsQty: '',
   },
   {
     id: 'sc-6',
@@ -177,9 +177,9 @@ export const DEFAULT_SAFE_COINS = [
     denom: 0.5,
     rollValue: null,
     hasRolls: false,
-    looseQty: 0,
+    looseQty: '',
     expected: null,
-    rollsQty: 0,
+    rollsQty: '',
   },
 ];
 
@@ -213,9 +213,8 @@ export const DEFAULT_COIN_CONFIG = [
     name: 'Quarters · $0.25',
     rollValue: 10.0,
     rollLabel: '$10.00 / roll (40 coins)',
-    totalChange: 20,
-    minimumLimit: 8,
-    criticalLimit: 4,
+    totalChange: 0,
+    minimumLimit: 0,
   },
   {
     id: 'dime',
@@ -223,9 +222,8 @@ export const DEFAULT_COIN_CONFIG = [
     name: 'Dimes · $0.10',
     rollValue: 5.0,
     rollLabel: '$5.00 / roll (50 coins)',
-    totalChange: 25,
-    minimumLimit: 8,
-    criticalLimit: 4,
+    totalChange: 0,
+    minimumLimit: 0,
   },
   {
     id: 'nickel',
@@ -233,9 +231,8 @@ export const DEFAULT_COIN_CONFIG = [
     name: 'Nickels · $0.05',
     rollValue: 2.0,
     rollLabel: '$2.00 / roll (40 coins)',
-    totalChange: 22,
-    minimumLimit: 6,
-    criticalLimit: 3,
+    totalChange: 0,
+    minimumLimit: 0,
   },
   {
     id: 'penny',
@@ -243,9 +240,8 @@ export const DEFAULT_COIN_CONFIG = [
     name: 'Pennies · $0.01',
     rollValue: 0.5,
     rollLabel: '$0.50 / roll (50 coins)',
-    totalChange: 22,
-    minimumLimit: 6,
-    criticalLimit: 3,
+    totalChange: 0,
+    minimumLimit: 0,
   },
   {
     id: 'dollar-coin',
@@ -255,7 +251,6 @@ export const DEFAULT_COIN_CONFIG = [
     rollLabel: 'Loose coins only',
     totalChange: 0,
     minimumLimit: 0,
-    criticalLimit: 0,
   },
   {
     id: 'half-dollar',
@@ -265,7 +260,6 @@ export const DEFAULT_COIN_CONFIG = [
     rollLabel: 'Loose coins only',
     totalChange: 0,
     minimumLimit: 0,
-    criticalLimit: 0,
   },
   {
     id: 'note-1',
@@ -273,9 +267,8 @@ export const DEFAULT_COIN_CONFIG = [
     name: '$1.00',
     rollValue: 1.0,
     rollLabel: '$1.00 / note',
-    totalChange: 200,
-    minimumLimit: 40,
-    criticalLimit: 20,
+    totalChange: 0,
+    minimumLimit: 0,
   },
   {
     id: 'note-2',
@@ -285,7 +278,6 @@ export const DEFAULT_COIN_CONFIG = [
     rollLabel: '$2.00 / note',
     totalChange: 0,
     minimumLimit: 0,
-    criticalLimit: 0,
   },
   {
     id: 'note-5',
@@ -293,9 +285,8 @@ export const DEFAULT_COIN_CONFIG = [
     name: '$5.00',
     rollValue: 5.0,
     rollLabel: '$5.00 / note',
-    totalChange: 60,
-    minimumLimit: 20,
-    criticalLimit: 10,
+    totalChange: 0,
+    minimumLimit: 0,
   },
   {
     id: 'note-10',
@@ -303,9 +294,8 @@ export const DEFAULT_COIN_CONFIG = [
     name: '$10.00',
     rollValue: 10.0,
     rollLabel: '$10.00 / note',
-    totalChange: 30,
-    minimumLimit: 12,
-    criticalLimit: 6,
+    totalChange: 0,
+    minimumLimit: 0,
   },
   {
     id: 'note-20',
@@ -313,9 +303,8 @@ export const DEFAULT_COIN_CONFIG = [
     name: '$20.00',
     rollValue: 20.0,
     rollLabel: '$20.00 / note',
-    totalChange: 15,
-    minimumLimit: 8,
-    criticalLimit: 4,
+    totalChange: 0,
+    minimumLimit: 0,
   },
   {
     id: 'note-50',
@@ -325,7 +314,6 @@ export const DEFAULT_COIN_CONFIG = [
     rollLabel: '$50.00 / note',
     totalChange: 0,
     minimumLimit: 0,
-    criticalLimit: 0,
   },
   {
     id: 'note-100',
@@ -335,7 +323,6 @@ export const DEFAULT_COIN_CONFIG = [
     rollLabel: '$100.00 / note',
     totalChange: 0,
     minimumLimit: 0,
-    criticalLimit: 0,
   },
 ];
 
@@ -768,25 +755,28 @@ const COIN_DENOM_BY_ID = {
 };
 const LOOSE_ONLY_COIN_IDS = new Set(['dollar-coin', 'half-dollar']);
 
-function evaluateStockStatus(currentQty, totalChange, minimumLimit, criticalLimit) {
+function isQuantityEntered(rawQty) {
+  if (rawQty === '' || rawQty === null || rawQty === undefined) return false;
+  return Number.isFinite(Number(rawQty));
+}
+
+function evaluateStockStatus(currentQty, totalChange, minimumLimit) {
+  if (!isQuantityEntered(currentQty)) return 'ok';
   const total = Math.max(0, Number(totalChange) || 0);
   const min = Math.max(0, Number(minimumLimit) || 0);
-  const crit = Math.max(0, Number(criticalLimit) || 0);
-  const qty = Math.max(0, Number(currentQty) || 0);
-  if (total <= 0) return 'ok';
-  if (crit > 0 && qty <= crit) return 'critical';
-  if (min > 0 && qty <= min) return 'low';
+  const qty = Math.max(0, Number(currentQty));
+  if (total <= 0 || min <= 0) return 'ok';
+  if (qty <= min) return 'low';
   return 'ok';
 }
 
-function buildStockMessage(name, status) {
-  if (status === 'critical') {
-    return `The change for ${name} has reached its Critical Limit. `;
-  }
+function buildStockMessage(name, status, bringAmount = 0, category = 'coin') {
+  const raw = String(name || '').trim();
+  const subject = category === 'note' ? `${raw} Bills` : raw.split('·')[0].trim() || raw;
   if (status === 'low') {
-    return `The change for ${name} has reached its Minimum Limit. `;
+    return `${subject} have reached their minimum limit. Please bring $${(Number(bringAmount) || 0).toFixed(2)} to replenish.`;
   }
-  return `The change for ${name} is currently in stock and within configured threshold levels.`;
+  return `${subject} are currently within configured threshold levels.`;
 }
 
 export function evaluateLocalChangeReport({ safeCountData, changeConfig = null }) {
@@ -805,9 +795,11 @@ export function evaluateLocalChangeReport({ safeCountData, changeConfig = null }
       );
       const assignedQty = Number(item.totalChange) || 0;
       const minimumLimit = Number(item.minimumLimit) || 0;
-      const criticalLimit = Number(item.criticalLimit) || 0;
-      const currentQty = Number(matchedBill?.qty) || 0;
-      const status = evaluateStockStatus(currentQty, assignedQty, minimumLimit, criticalLimit);
+      const entered = isQuantityEntered(matchedBill?.qty);
+      const currentQty = entered ? Math.max(0, Number(matchedBill?.qty)) : null;
+      const status = evaluateStockStatus(currentQty, assignedQty, minimumLimit);
+      const shortfallQty = status === 'low' ? Math.max(0, assignedQty - currentQty) : 0;
+      const bringAmount = status === 'low' ? Number((shortfallQty * denomVal).toFixed(2)) : 0;
       return {
         id: item.id,
         category: 'note',
@@ -815,12 +807,14 @@ export function evaluateLocalChangeReport({ safeCountData, changeConfig = null }
         sublabel: item.rollLabel || `$${denomVal.toFixed(2)} / note`,
         assignedQty,
         currentQty,
+        isEntered: entered,
         minimumLimit,
-        criticalLimit,
+        shortfallQty,
+        bringAmount,
         assignedValue: Number((assignedQty * denomVal).toFixed(2)),
-        currentValue: Number((currentQty * denomVal).toFixed(2)),
+        currentValue: Number((((currentQty ?? 0) * denomVal)).toFixed(2)),
         status,
-        message: buildStockMessage(item.name, status),
+        message: buildStockMessage(item.name, status, bringAmount, 'note'),
       };
     });
 
@@ -838,11 +832,14 @@ export function evaluateLocalChangeReport({ safeCountData, changeConfig = null }
       );
       const assignedQty = Number(item.totalChange) || 0;
       const minimumLimit = Number(item.minimumLimit) || 0;
-      const criticalLimit = Number(item.criticalLimit) || 0;
-      const rollsQty = hasRolls ? Number(matchedCoin?.rollsQty) || 0 : 0;
-      const looseQty = Number(matchedCoin?.looseQty) || 0;
+      const rollsEntered = hasRolls && isQuantityEntered(matchedCoin?.rollsQty);
+      const looseEntered = isQuantityEntered(matchedCoin?.looseQty);
+      const rollsQty = hasRolls ? (rollsEntered ? Math.max(0, Number(matchedCoin?.rollsQty)) : null) : 0;
+      const looseQty = looseEntered ? Math.max(0, Number(matchedCoin?.looseQty)) : null;
       const thresholdQty = hasRolls ? rollsQty : looseQty;
-      const status = evaluateStockStatus(thresholdQty, assignedQty, minimumLimit, criticalLimit);
+      const status = evaluateStockStatus(thresholdQty, assignedQty, minimumLimit);
+      const shortfallQty = status === 'low' ? Math.max(0, assignedQty - (thresholdQty ?? 0)) : 0;
+      const bringAmount = status === 'low' ? Number((shortfallQty * rollValue).toFixed(2)) : 0;
       return {
         id: item.id,
         category: 'coin',
@@ -854,22 +851,28 @@ export function evaluateLocalChangeReport({ safeCountData, changeConfig = null }
         rollsQty,
         looseQty,
         thresholdQty,
+        isEntered: hasRolls ? rollsEntered : looseEntered,
         minimumLimit,
-        criticalLimit,
+        shortfallQty,
+        bringAmount,
         assignedValue: Number((assignedQty * rollValue).toFixed(2)),
         currentValue: Number(
-          ((hasRolls ? rollsQty * rollValue : 0) + looseQty * coinDenom).toFixed(2)
+          ((hasRolls ? (rollsQty ?? 0) * rollValue : 0) + (looseQty ?? 0) * coinDenom).toFixed(2)
         ),
         status,
-        message: buildStockMessage(item.name, status),
+        message: buildStockMessage(item.name, status, bringAmount, 'coin'),
       };
     });
 
   const allRows = [...coinRows, ...noteRows];
+  const triggeredRows = allRows.filter((r) => r.status === 'low');
   const assignedTotal = Number(allRows.reduce((s, r) => s + (r.assignedValue || 0), 0).toFixed(2));
   const totalBills = calculateSafeBillsTotal(bills);
   const coinBreakdown = calculateSafeCoinsBreakdown(coins);
   const currentTotal = Number((totalBills + coinBreakdown.totalCoins).toFixed(2));
+  const minimumAlertBringTotal = Number(
+    triggeredRows.reduce((s, r) => s + (r.bringAmount || 0), 0).toFixed(2)
+  );
 
   return {
     coinRows,
@@ -879,6 +882,8 @@ export function evaluateLocalChangeReport({ safeCountData, changeConfig = null }
       currentTotal,
       totalBills,
       totalCoins: coinBreakdown.totalCoins,
+      minimumAlertCount: triggeredRows.length,
+      minimumAlertBringTotal,
     },
   };
 }

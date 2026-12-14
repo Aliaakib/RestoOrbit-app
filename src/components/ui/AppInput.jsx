@@ -21,6 +21,8 @@ export function AppInput({
   autoComplete,
   returnKeyType = 'next',
   onSubmitEditing,
+  multiline = false,
+  maxLength,
   style,
 }) {
   const [isFocused, setIsFocused] = useState(false);
@@ -51,9 +53,11 @@ export function AppInput({
           autoCorrect={false}
           returnKeyType={returnKeyType}
           onSubmitEditing={onSubmitEditing}
+          multiline={multiline}
+          maxLength={maxLength}
           onFocus={() => setIsFocused(true)}
           onBlur={() => setIsFocused(false)}
-          style={styles.input}
+          style={[styles.input, multiline && styles.inputMultiline]}
         />
 
         {secureTextEntry ? (
@@ -113,6 +117,10 @@ const styles = StyleSheet.create({
     fontSize: typography.sizes.md,
     color: colors.textPrimary,
     paddingVertical: spacing.xs,
+  },
+  inputMultiline: {
+    minHeight: 72,
+    textAlignVertical: 'top',
   },
   eyeButton: {
     paddingLeft: spacing.xs,

@@ -15,8 +15,9 @@ import { radii, spacing } from '@/theme/spacing';
 import { typography } from '@/theme/typography';
 import { formatCurrency, formatSignedCurrency } from '@/utils/formatters';
 
-function CoinQtyStepper({ value, onChange }) {
-  const num = Number(value) || 0;
+function CoinQtyStepper({ value, onChange, allowBlank = false }) {
+  const isBlank = allowBlank && (value === '' || value === null || value === undefined);
+  const num = isBlank ? 0 : Number(value) || 0;
   return (
     <View style={styles.stepper}>
       <Pressable
@@ -28,10 +29,14 @@ function CoinQtyStepper({ value, onChange }) {
         <Ionicons name="remove" size={13} color={colors.textPrimary} />
       </Pressable>
       <TextInput
-        value={String(num)}
+        value={isBlank ? '' : String(num)}
         onChangeText={(txt) => {
           const cleaned = txt.replace(/[^0-9]/g, '');
-          const parsed = cleaned === '' ? 0 : Number.parseInt(cleaned, 10);
+          if (cleaned === '') {
+            onChange(allowBlank ? '' : 0);
+            return;
+          }
+          const parsed = Number.parseInt(cleaned, 10);
           onChange(Number.isNaN(parsed) ? 0 : Math.max(0, parsed));
         }}
         keyboardType="number-pad"
@@ -94,18 +99,15 @@ export function SafeCountTabSection({
   const isPositive = variance > 0;
   const isNegative = variance < 0;
 
-  const { criticalCount, minimumCount, totalAlertCount } = useMemo(() => {
+  const { minimumCount } = useMemo(() => {
     const evaluated = evaluateLocalChangeReport({
       safeCountData,
       changeConfig: effectiveChangeConfig,
     });
     const allRows = [...(evaluated.coinRows || []), ...(evaluated.noteRows || [])];
-    const crit = allRows.filter((r) => r.status === 'critical').length;
     const min = allRows.filter((r) => r.status === 'low').length;
     return {
-      criticalCount: crit,
       minimumCount: min,
-      totalAlertCount: crit + min,
     };
   }, [safeCountData, effectiveChangeConfig]);
 
@@ -134,49 +136,26 @@ export function SafeCountTabSection({
           onPress={() => setChangeReportOpen(true)}
           style={({ pressed }) => [
             styles.changeReportBtn,
-            criticalCount > 0
-              ? styles.changeReportBtnCritical
-              : minimumCount > 0
-                ? styles.changeReportBtnWarning
-                : null,
+            minimumCount > 0 ? styles.changeReportBtnCritical : null,
             pressed && styles.pressed,
           ]}
         >
           <Ionicons
             name="document-text-outline"
             size={15}
-            color={
-              criticalCount > 0
-                ? colors.danger
-                : minimumCount > 0
-                  ? colors.warningDark
-                  : colors.primary
-            }
+            color={minimumCount > 0 ? colors.danger : colors.primary}
           />
           <Text
             style={[
               styles.changeReportText,
-              criticalCount > 0
-                ? { color: colors.danger }
-                : minimumCount > 0
-                  ? { color: colors.warningDark }
-                  : null,
+              minimumCount > 0 ? { color: colors.danger } : null,
             ]}
           >
             Change Report
           </Text>
-          {totalAlertCount > 0 ? (
-            <View style={styles.badgeGroup}>
-              {criticalCount > 0 ? (
-                <View style={[styles.countPill, styles.countPillCritical]}>
-                  <Text style={styles.countPillText}>{criticalCount}</Text>
-                </View>
-              ) : null}
-              {minimumCount > 0 ? (
-                <View style={[styles.countPill, styles.countPillWarning]}>
-                  <Text style={styles.countPillText}>{minimumCount}</Text>
-                </View>
-              ) : null}
+          {minimumCount > 0 ? (
+            <View style={[styles.countPill, styles.countPillCritical]}>
+              <Text style={styles.countPillText}>{minimumCount}</Text>
             </View>
           ) : null}
         </Pressable>
@@ -192,7 +171,8 @@ export function SafeCountTabSection({
             <ShiftDenomInputRow
               key={bill.id}
               label={bill.label}
-              qty={bill.qty}
+              qty={bill.qty ?? ''}
+              allowBlank
               subtotal={(Number(bill.denom) || 0) * (Number(bill.qty) || 0)}
               onChangeQty={(qty) => handleUpdateBillQty(bill.id, qty)}
             />
@@ -233,7 +213,8 @@ export function SafeCountTabSection({
                     <Text style={styles.controlLabel}>ROLLS QTY</Text>
                     {coin.hasRolls ? (
                       <CoinQtyStepper
-                        value={coin.rollsQty}
+                        value={coin.rollsQty ?? ''}
+                        allowBlank
                         onChange={(val) => handleUpdateCoinQty(coin.id, 'rollsQty', val)}
                       />
                     ) : (
@@ -246,7 +227,8 @@ export function SafeCountTabSection({
                   <View style={styles.coinControlGroup}>
                     <Text style={styles.controlLabel}>LOOSE QTY</Text>
                     <CoinQtyStepper
-                      value={coin.looseQty}
+                      value={coin.looseQty ?? ''}
+                      allowBlank
                       onChange={(val) => handleUpdateCoinQty(coin.id, 'looseQty', val)}
                     />
                   </View>

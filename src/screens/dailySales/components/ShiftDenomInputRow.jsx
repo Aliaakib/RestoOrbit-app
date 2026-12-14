@@ -15,8 +15,10 @@ export function ShiftDenomInputRow({
   subtotal,
   onChangeQty,
   compact = false,
+  allowBlank = false,
 }) {
-  const numericQty = Number(qty) || 0;
+  const isBlank = allowBlank && (qty === '' || qty === null || qty === undefined);
+  const numericQty = isBlank ? 0 : Number(qty) || 0;
 
   return (
     <View style={styles.row}>
@@ -42,10 +44,14 @@ export function ShiftDenomInputRow({
         </Pressable>
 
         <TextInput
-          value={String(numericQty)}
+          value={isBlank ? '' : String(numericQty)}
           onChangeText={(txt) => {
             const cleaned = txt.replace(/[^0-9]/g, '');
-            const parsed = cleaned === '' ? 0 : Number.parseInt(cleaned, 10);
+            if (cleaned === '') {
+              onChangeQty(allowBlank ? '' : 0);
+              return;
+            }
+            const parsed = Number.parseInt(cleaned, 10);
             onChangeQty(Number.isNaN(parsed) ? 0 : Math.max(0, parsed));
           }}
           keyboardType="number-pad"

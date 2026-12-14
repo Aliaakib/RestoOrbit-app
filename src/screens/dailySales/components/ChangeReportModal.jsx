@@ -2,18 +2,38 @@ import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { AppButton } from '@/components/ui/AppButton';
-import { StatusBadge } from '@/components/ui/StatusBadge';
 import { evaluateLocalChangeReport } from '@/screens/dailySales/dailySalesUtils';
 import { dailySalesService } from '@/services/api/dailySalesService';
 import { colors } from '@/theme/colors';
 import { radii, spacing } from '@/theme/spacing';
 import { typography } from '@/theme/typography';
 
-const STATUS_META = {
-  critical: { label: 'Critical Limit', tone: 'danger', rowBg: colors.dangerSoft, accent: colors.dangerAccent },
-  low: { label: 'Minimum Limit', tone: 'warning', rowBg: colors.warningSoft, accent: colors.warningDark },
-  ok: { label: 'In Stock', tone: 'success', rowBg: colors.surface, accent: colors.successAccent },
-};
+function normalizeTriggeredRow(row) {
+  const assignedQty = Number(row.assignedQty) || 0;
+  const minimumLimit = Number(row.minimumLimit) || 0;
+  const rawQty = row.category === 'note' ? row.currentQty : row.thresholdQty;
+  const isEntered = rawQty !== '' && rawQty !== null && rawQty !== undefined && Number.isFinite(Number(rawQty));
+  const currentQty = isEntered ? Math.max(0, Number(rawQty)) : 0;
+  const isLow = isEntered && assignedQty > 0 && minimumLimit > 0 && currentQty <= minimumLimit;
+  const unitValue = assignedQty > 0 ? (Number(row.assignedValue) || 0) / assignedQty : 0;
+  const shortfallQty = isLow ? Math.max(0, assignedQty - currentQty) : 0;
+  const bringAmount = isLow
+    ? row.bringAmount !== undefined && row.bringAmount !== null
+      ? Number(row.bringAmount) || 0
+      : Number((shortfallQty * unitValue).toFixed(2))
+    : 0;
+  const rawName = String(row.name || '').trim();
+  const subject = row.category === 'note' ? `${rawName} Bills` : rawName.split('·')[0].trim() || rawName;
+  const message = `${subject} have reached their minimum limit. Please bring $${bringAmount.toFixed(2)} to replenish.`;
+
+  return {
+    ...row,
+    status: isLow ? 'low' : 'ok',
+    shortfallQty,
+    bringAmount,
+    message,
+  };
+}
 
 /**
  * Read-Only Change Report Modal mirroring ChangeReportDialog.jsx.
@@ -31,8 +51,6 @@ export function ChangeReportModal({
   const [report, setReport] = useState(() =>
     evaluateLocalChangeReport({ safeCountData, changeConfig })
   );
-  const [selectedItem, setSelectedItem] = useState(null);
-  const [viewAlertOpen, setViewAlertOpen] = useState(false);
 
   useEffect(() => {
     if (!visible) {
@@ -65,70 +83,60 @@ export function ChangeReportModal({
     };
   }, [visible, storeId, safeCountData, changeConfig]);
 
-  function handleCloseModal() {
-    setSelectedItem(null);
-    setViewAlertOpen(false);
-    onClose();
-  }
-
-  const viewAlertSummary = useMemo(() => {
-    const localFallback = evaluateLocalChangeReport({ safeCountData, changeConfig });
-    const assignedTotal = Number(
-      report?.summary?.assignedTotal ?? localFallback.summary?.assignedTotal ?? 0
+  const { triggeredCoinRows, triggeredNoteRows, alertCount, totalBringAmount } = useMemo(() => {
+    const localEval = evaluateLocalChangeReport({ safeCountData, changeConfig });
+    const localRowsById = new Map(
+      [...(localEval.coinRows || []), ...(localEval.noteRows || [])].map((r) => [r.id, r])
     );
-    const currentTotal = Number(
-      report?.summary?.currentTotal ?? localFallback.summary?.currentTotal ?? 0
-    );
-    const remainingAmount = Math.max(0, Number((assignedTotal - currentTotal).toFixed(2)));
-    const allRows = [...(report?.coinRows || []), ...(report?.noteRows || [])];
-    const hasCritical = allRows.some((r) => r.status === 'critical');
-    const hasLow = allRows.some((r) => r.status === 'low');
-    const severity = hasCritical ? 'critical' : hasLow || remainingAmount > 0 ? 'low' : 'ok';
+    const mergeWithLiveQty = (row) => {
+      const localRow = localRowsById.get(row.id);
+      if (!localRow) return row;
+      return {
+        ...row,
+        currentQty: localRow.currentQty,
+        thresholdQty: localRow.thresholdQty,
+      };
+    };
 
+    const coins = (report?.coinRows || []).map(mergeWithLiveQty).map(normalizeTriggeredRow).filter((r) => r.status === 'low');
+    const notes = (report?.noteRows || []).map(mergeWithLiveQty).map(normalizeTriggeredRow).filter((r) => r.status === 'low');
+    const all = [...coins, ...notes];
+    const total = Number(all.reduce((s, r) => s + (r.bringAmount || 0), 0).toFixed(2));
     return {
-      assignedTotal,
-      currentTotal,
-      remainingAmount,
-      hasRemaining: remainingAmount > 0,
-      severity,
+      triggeredCoinRows: coins,
+      triggeredNoteRows: notes,
+      alertCount: all.length,
+      totalBringAmount: total,
     };
   }, [report, safeCountData, changeConfig]);
 
   function renderSection(title, rows) {
+    if (!rows || rows.length === 0) return null;
     return (
       <View style={styles.tableCard}>
         <View style={styles.tableHeader}>
           <Text style={styles.tableTitle}>{title}</Text>
-          <Text style={styles.tableHint}>Tap row for status</Text>
+          <View style={styles.alertPill}>
+            <Text style={styles.alertPillText}>
+              {rows.length} Alert{rows.length === 1 ? '' : 's'}
+            </Text>
+          </View>
         </View>
-        {rows.map((row) => {
-          const meta = STATUS_META[row.status] || STATUS_META.ok;
-          return (
-            <Pressable
-              key={row.id}
-              onPress={() => setSelectedItem(row)}
-              style={[
-                styles.row,
-                { backgroundColor: meta.rowBg },
-                row.status !== 'ok' && { borderLeftWidth: 3, borderLeftColor: meta.accent },
-              ]}
-            >
-              <View style={styles.rowInfo}>
-                <Text style={styles.rowName}>{row.name}</Text>
-                <Text style={styles.rowSub}>{row.sublabel}</Text>
-              </View>
-              <View style={styles.rowRight}>
-                <Ionicons name="eye-outline" size={16} color={colors.textSecondary} />
-              </View>
-            </Pressable>
-          );
-        })}
+        {rows.map((row) => (
+          <View key={row.id} style={styles.row}>
+            <View style={styles.rowTop}>
+              <Text style={styles.rowName}>{row.name}</Text>
+              <Text style={styles.rowSub}>{row.sublabel}</Text>
+            </View>
+            <Text style={styles.rowMessage}>{row.message}</Text>
+          </View>
+        ))}
       </View>
     );
   }
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={handleCloseModal}>
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <View style={styles.backdrop}>
         <View style={styles.sheet}>
           <View style={styles.header}>
@@ -138,7 +146,7 @@ export function ChangeReportModal({
                 {storeName || 'Store'} {storeCode ? `• #${storeCode}` : ''}
               </Text>
             </View>
-            <Pressable onPress={handleCloseModal} hitSlop={10} accessibilityRole="button">
+            <Pressable onPress={onClose} hitSlop={10} accessibilityRole="button">
               <Ionicons name="close" size={22} color={colors.textSecondary} />
             </Pressable>
           </View>
@@ -150,190 +158,37 @@ export function ChangeReportModal({
           ) : null}
 
           <ScrollView style={styles.scroll} showsVerticalScrollIndicator={false}>
-            <View style={styles.inventoryHeaderRow}>
-              <Text style={styles.inventoryTitle}>Denomination Inventory</Text>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => setViewAlertOpen(true)}
-                style={[
-                  styles.viewAlertBtn,
-                  {
-                    borderColor:
-                      viewAlertSummary.severity === 'critical'
-                        ? colors.danger
-                        : viewAlertSummary.severity === 'low'
-                          ? colors.warningDark
-                          : colors.primary,
-                  },
-                ]}
-              >
-                <Ionicons
-                  name={viewAlertSummary.severity === 'ok' ? 'checkmark-circle' : 'warning'}
-                  size={14}
-                  color={
-                    viewAlertSummary.severity === 'critical'
-                      ? colors.danger
-                      : viewAlertSummary.severity === 'low'
-                        ? colors.warningDark
-                        : colors.primary
-                  }
-                />
-                <Text
-                  style={[
-                    styles.viewAlertText,
-                    {
-                      color:
-                        viewAlertSummary.severity === 'critical'
-                          ? colors.danger
-                          : viewAlertSummary.severity === 'low'
-                            ? colors.warningDark
-                            : colors.primary,
-                    },
-                  ]}
-                >
-                  View Alert
-                </Text>
-              </Pressable>
-            </View>
-            {renderSection('Coins & Rolls', report.coinRows)}
-            {renderSection('Notes (Bills)', report.noteRows)}
+            <Text style={styles.inventoryTitle}>Minimum Limit Alerts</Text>
+
+            {alertCount > 0 ? (
+              <View style={styles.summaryCard}>
+                <View style={styles.summaryTextCol}>
+                  <Text style={styles.summaryLabel}>Total Replenishment Amount Needed</Text>
+                  <Text style={styles.summarySub}>
+                    Total change to bring back across {alertCount} minimum limit alert
+                    {alertCount === 1 ? '' : 's'}
+                  </Text>
+                </View>
+                <Text style={styles.summaryAmount}>${totalBringAmount.toFixed(2)}</Text>
+              </View>
+            ) : (
+              <View style={styles.okCard}>
+                <Ionicons name="checkmark-circle" size={20} color={colors.successAccent} />
+                <View style={styles.summaryTextCol}>
+                  <Text style={styles.okTitle}>All Configured Denominations Are Sufficient</Text>
+                  <Text style={styles.okSub}>
+                    No coins or bills have reached their minimum limit. No replenishment needed.
+                  </Text>
+                </View>
+              </View>
+            )}
+
+            {renderSection('Coins & Rolls', triggeredCoinRows)}
+            {renderSection('Notes (Bills)', triggeredNoteRows)}
           </ScrollView>
 
-          <AppButton label="Close" onPress={handleCloseModal} style={styles.closeBtn} />
+          <AppButton label="Close" onPress={onClose} style={styles.closeBtn} />
         </View>
-
-        {/* Overall Remaining Change Alert Popup */}
-        {viewAlertOpen ? (
-          <View style={styles.alertOverlay}>
-            <View
-              style={[
-                styles.alertCard,
-                {
-                  borderTopColor:
-                    viewAlertSummary.severity === 'critical'
-                      ? colors.danger
-                      : viewAlertSummary.severity === 'low'
-                        ? colors.warningDark
-                        : colors.successAccent,
-                },
-              ]}
-            >
-              <View style={styles.alertHeader}>
-                <Text style={styles.alertTitle}>Change Replenishment Alert</Text>
-                <Pressable onPress={() => setViewAlertOpen(false)} hitSlop={8}>
-                  <Ionicons name="close" size={18} color={colors.textSecondary} />
-                </Pressable>
-              </View>
-
-              <View
-                style={[
-                  styles.remainingCard,
-                  {
-                    backgroundColor:
-                      viewAlertSummary.severity === 'critical'
-                        ? colors.dangerSoft
-                        : viewAlertSummary.severity === 'low'
-                          ? colors.warningSoft
-                          : colors.surfaceMuted,
-                    borderColor:
-                      viewAlertSummary.severity === 'critical'
-                        ? colors.danger
-                        : viewAlertSummary.severity === 'low'
-                          ? colors.warningDark
-                          : colors.border,
-                  },
-                ]}
-              >
-                <View style={styles.remainingTopRow}>
-                  <Text style={styles.remainingLabel}>
-                    {viewAlertSummary.hasRemaining
-                      ? 'Remaining Change Required'
-                      : 'Change Level Sufficient'}
-                  </Text>
-                  <Text
-                    style={[
-                      styles.remainingAmount,
-                      {
-                        color:
-                          viewAlertSummary.severity === 'critical'
-                            ? colors.danger
-                            : viewAlertSummary.severity === 'low'
-                              ? colors.warningDark
-                              : colors.successAccent,
-                      },
-                    ]}
-                  >
-                    ${viewAlertSummary.remainingAmount.toFixed(2)}
-                  </Text>
-                </View>
-
-                <View style={styles.remainingDivider} />
-
-                <Text style={styles.remainingMessage}>
-                  {viewAlertSummary.hasRemaining
-                    ? `Your safe currently has $${viewAlertSummary.remainingAmount.toFixed(2)} in remaining change needed. Please arrange to bring back $${viewAlertSummary.remainingAmount.toFixed(2)} to restore the safe change balance.`
-                    : 'Your safe change balance is complete. No remaining change needs to be brought back at this time.'}
-                </Text>
-              </View>
-
-              <AppButton
-                label="Close"
-                onPress={() => setViewAlertOpen(false)}
-                style={styles.dismissBtn}
-              />
-            </View>
-          </View>
-        ) : null}
-
-        {/* Nested Item Detail Popup */}
-        {selectedItem ? (
-          <View style={styles.alertOverlay}>
-            <View
-              style={[
-                styles.alertCard,
-                {
-                  borderTopColor: (STATUS_META[selectedItem.status] || STATUS_META.ok).accent,
-                },
-              ]}
-            >
-              <View style={styles.alertHeader}>
-                <Text style={styles.alertTitle}>{selectedItem.name}</Text>
-                <StatusBadge
-                  label={(STATUS_META[selectedItem.status] || STATUS_META.ok).label}
-                  tone={(STATUS_META[selectedItem.status] || STATUS_META.ok).tone}
-                />
-              </View>
-              <Text style={styles.alertMessage}>{selectedItem.message}</Text>
-
-              <View style={styles.alertMetrics}>
-                <View style={styles.alertMetricBox}>
-                  <Text style={styles.alertMetricLabel}>Assigned</Text>
-                  <Text style={styles.alertMetricVal}>{selectedItem.assignedQty ?? 0}</Text>
-                </View>
-                <View style={styles.alertMetricBox}>
-                  <Text style={styles.alertMetricLabel}>Counted</Text>
-                  <Text style={styles.alertMetricVal}>
-                    {selectedItem.category === 'note'
-                      ? selectedItem.currentQty ?? 0
-                      : selectedItem.thresholdQty ?? 0}
-                  </Text>
-                </View>
-                <View style={styles.alertMetricBox}>
-                  <Text style={styles.alertMetricLabel}>Min / Crit</Text>
-                  <Text style={styles.alertMetricVal}>
-                    {selectedItem.minimumLimit ?? 0} / {selectedItem.criticalLimit ?? 0}
-                  </Text>
-                </View>
-              </View>
-
-              <AppButton
-                label="Dismiss"
-                onPress={() => setSelectedItem(null)}
-                style={styles.dismissBtn}
-              />
-            </View>
-          </View>
-        ) : null}
       </View>
     </Modal>
   );
@@ -377,6 +232,62 @@ const styles = StyleSheet.create({
   scroll: {
     marginVertical: spacing.sm,
   },
+  inventoryTitle: {
+    fontSize: typography.sizes.sm,
+    fontWeight: typography.weights.bold,
+    color: colors.textPrimary,
+    marginBottom: spacing.sm,
+  },
+  summaryCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    padding: spacing.sm,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    borderColor: colors.danger,
+    backgroundColor: colors.dangerSoft,
+    marginBottom: spacing.md,
+  },
+  summaryTextCol: {
+    flex: 1,
+    gap: 2,
+  },
+  summaryLabel: {
+    fontSize: typography.sizes.xs,
+    fontWeight: typography.weights.bold,
+    color: colors.dangerAccent,
+  },
+  summarySub: {
+    fontSize: 11,
+    color: colors.dangerAccent,
+  },
+  summaryAmount: {
+    fontSize: typography.sizes.lg,
+    fontWeight: typography.weights.extrabold,
+    color: colors.danger,
+  },
+  okCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    padding: spacing.sm,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    borderColor: colors.successAccent,
+    backgroundColor: colors.surfaceMuted,
+    marginBottom: spacing.md,
+  },
+  okTitle: {
+    fontSize: typography.sizes.xs,
+    fontWeight: typography.weights.bold,
+    color: colors.textPrimary,
+  },
+  okSub: {
+    fontSize: 11,
+    color: colors.textSecondary,
+  },
   tableCard: {
     borderRadius: radii.md,
     borderWidth: 1,
@@ -399,22 +310,32 @@ const styles = StyleSheet.create({
     fontWeight: typography.weights.bold,
     color: colors.textPrimary,
   },
-  tableHint: {
-    fontSize: 11,
-    color: colors.textMuted,
+  alertPill: {
+    backgroundColor: colors.danger,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 999,
+  },
+  alertPillText: {
+    fontSize: 10,
+    fontWeight: typography.weights.bold,
+    color: '#FFFFFF',
   },
   row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
     paddingHorizontal: spacing.sm,
     paddingVertical: spacing.sm,
+    backgroundColor: colors.dangerSoft,
+    borderLeftWidth: 3,
+    borderLeftColor: colors.danger,
     borderBottomWidth: 1,
-    borderBottomColor: colors.surfaceMuted,
+    borderBottomColor: colors.surface,
+    gap: 4,
   },
-  rowInfo: {
-    flex: 1,
-    marginRight: spacing.xs,
+  rowTop: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: spacing.xs,
   },
   rowName: {
     fontSize: typography.sizes.sm,
@@ -424,121 +345,14 @@ const styles = StyleSheet.create({
   rowSub: {
     fontSize: 11,
     color: colors.textSecondary,
-    marginTop: 1,
   },
-  rowRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
+  rowMessage: {
+    fontSize: typography.sizes.xs,
+    fontWeight: typography.weights.semibold,
+    color: colors.dangerAccent,
+    lineHeight: 18,
   },
   closeBtn: {
     minHeight: 44,
-  },
-  alertOverlay: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(19, 25, 32, 0.55)',
-    justifyContent: 'center',
-    padding: spacing.lg,
-  },
-  alertCard: {
-    backgroundColor: colors.surface,
-    borderRadius: radii.lg,
-    padding: spacing.md,
-    borderTopWidth: 4,
-    gap: spacing.sm,
-  },
-  alertHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  alertTitle: {
-    fontSize: typography.sizes.md,
-    fontWeight: typography.weights.bold,
-    color: colors.textPrimary,
-  },
-  alertMessage: {
-    fontSize: typography.sizes.sm,
-    color: colors.textSecondary,
-    lineHeight: 20,
-  },
-  alertMetrics: {
-    flexDirection: 'row',
-    gap: spacing.xs,
-  },
-  alertMetricBox: {
-    flex: 1,
-    backgroundColor: colors.surfaceMuted,
-    borderRadius: radii.sm,
-    padding: spacing.xs,
-    alignItems: 'center',
-  },
-  alertMetricLabel: {
-    fontSize: 11,
-    color: colors.textMuted,
-  },
-  alertMetricVal: {
-    fontSize: typography.sizes.sm,
-    fontWeight: typography.weights.bold,
-    color: colors.textPrimary,
-    marginTop: 2,
-  },
-  dismissBtn: {
-    minHeight: 42,
-  },
-  inventoryHeaderRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: spacing.sm,
-  },
-  inventoryTitle: {
-    fontSize: typography.sizes.sm,
-    fontWeight: typography.weights.bold,
-    color: colors.textPrimary,
-  },
-  viewAlertBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 6,
-    borderRadius: radii.sm,
-    borderWidth: 1,
-    backgroundColor: colors.surface,
-  },
-  viewAlertText: {
-    fontSize: typography.sizes.xs,
-    fontWeight: typography.weights.bold,
-  },
-  remainingCard: {
-    borderRadius: radii.md,
-    borderWidth: 1,
-    padding: spacing.sm,
-    gap: spacing.xs,
-  },
-  remainingTopRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'baseline',
-  },
-  remainingLabel: {
-    fontSize: typography.sizes.xs,
-    fontWeight: typography.weights.bold,
-    color: colors.textPrimary,
-  },
-  remainingAmount: {
-    fontSize: typography.sizes.lg,
-    fontWeight: typography.weights.extrabold,
-  },
-  remainingDivider: {
-    height: 1,
-    backgroundColor: colors.border,
-    opacity: 0.6,
-  },
-  remainingMessage: {
-    fontSize: typography.sizes.xs,
-    lineHeight: 19,
-    color: colors.textPrimary,
   },
 });

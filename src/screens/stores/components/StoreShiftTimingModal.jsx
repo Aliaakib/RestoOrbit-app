@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useEffect, useState } from 'react';
-import { Alert, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { useState } from 'react';
+import { Alert, FlatList, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { MobileModalSheet } from '@/components/ui/MobileModalSheet';
 import { DEFAULT_STORE_SHIFT_SCHEDULE } from '@/services/api/storeService';
 import { colors } from '@/theme/colors';
@@ -44,17 +44,9 @@ function cloneSchedule(src) {
 
 export function StoreShiftTimingModal({ visible, onClose, store, onSaveShiftTiming }) {
   const [selectedDay, setSelectedDay] = useState('monday');
-  const [schedule, setSchedule] = useState(() => cloneSchedule(null));
+  const [schedule, setSchedule] = useState(() => cloneSchedule(store?.shiftSchedule));
   const [saving, setSaving] = useState(false);
   const [timePicker, setTimePicker] = useState(null); // { shiftKey: 'shift1'|'shift2', bound: 'from'|'to' }
-
-  useEffect(() => {
-    if (visible && store) {
-      setSchedule(cloneSchedule(store.shiftSchedule));
-      setSelectedDay('monday');
-      setTimePicker(null);
-    }
-  }, [visible, store]);
 
   const currentDay = schedule[selectedDay] || DEFAULT_STORE_SHIFT_SCHEDULE.monday;
 
@@ -88,134 +80,145 @@ export function StoreShiftTimingModal({ visible, onClose, store, onSaveShiftTimi
     }
   }
 
+  const currentSelectedTime = timePicker
+    ? currentDay[timePicker.shiftKey]?.[timePicker.bound]
+    : '';
+
   return (
     <MobileModalSheet
       visible={visible}
-      onClose={onClose}
-      title="Store Shift Timing"
+      onClose={() => {
+        setTimePicker(null);
+        onClose();
+      }}
+      onBackPress={timePicker ? () => setTimePicker(null) : null}
+      scrollable={!timePicker}
+      title={
+        timePicker
+          ? `Select ${timePicker.shiftKey === 'shift1' ? 'Shift 1' : 'Shift 2'} ${
+              timePicker.bound === 'from' ? 'Start' : 'End'
+            } Time`
+          : 'Store Shift Timing'
+      }
       subtitle={store ? `${store.name} (${store.code})` : ''}
       primaryLabel="Save Timings"
-      onPrimaryPress={handleSave}
+      onPrimaryPress={timePicker ? undefined : handleSave}
       loading={saving}
     >
-      {/* Day Tabs */}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.dayTabsRow}>
-        {WEEK_DAYS.map((day) => {
-          const active = selectedDay === day.id;
-          const isOpen = schedule[day.id]?.isOpen;
-          return (
-            <Pressable
-              key={day.id}
-              onPress={() => setSelectedDay(day.id)}
-              style={[styles.dayTab, active && styles.dayTabActive]}
-            >
-              <Text style={[styles.dayTabText, active && styles.dayTabTextActive]}>
-                {day.short}
-              </Text>
-              <View style={[styles.dot, { backgroundColor: isOpen ? colors.success : colors.textMuted }]} />
-            </Pressable>
-          );
-        })}
-      </ScrollView>
-
-      {/* Open / Closed Switch */}
-      <View style={styles.openCard}>
-        <View style={styles.openTextWrap}>
-          <Text style={styles.openTitle}>
-            {WEEK_DAYS.find((d) => d.id === selectedDay)?.label} Operations
-          </Text>
-          <Text style={styles.openSub}>
-            {currentDay.isOpen ? 'Store is open for scheduled shifts' : 'Store is closed on this day'}
-          </Text>
-        </View>
-        <Switch
-          value={currentDay.isOpen}
-          onValueChange={(val) => updateDay({ isOpen: val })}
-          trackColor={{ false: colors.border, true: colors.success }}
-          thumbColor={colors.textInverse}
-        />
-      </View>
-
-      {/* Shift 1 & Shift 2 */}
-      {['shift1', 'shift2'].map((shiftKey, idx) => {
-        const shift = currentDay[shiftKey];
-        const disabled = !currentDay.isOpen;
-        return (
-          <View key={shiftKey} style={[styles.shiftCard, disabled && styles.shiftCardDisabled]}>
-            <View style={styles.shiftHeader}>
-              <Text style={styles.shiftTitle}>Shift {idx + 1}</Text>
-              <Switch
-                disabled={disabled}
-                value={Boolean(shift.enabled)}
-                onValueChange={(val) => updateShift(shiftKey, { enabled: val })}
-                trackColor={{ false: colors.border, true: colors.primary }}
-                thumbColor={colors.textInverse}
-              />
-            </View>
-
-            <View style={styles.timeRow}>
-              <View style={styles.timeCol}>
-                <Text style={styles.timeLabel}>From</Text>
-                <Pressable
-                  disabled={disabled || !shift.enabled}
-                  onPress={() => setTimePicker({ shiftKey, bound: 'from' })}
-                  style={[styles.timeBtn, (disabled || !shift.enabled) && styles.timeBtnDisabled]}
-                >
-                  <Ionicons name="time-outline" size={15} color={colors.primary} />
-                  <Text style={styles.timeBtnText}>{shift.from}</Text>
-                </Pressable>
-              </View>
-
-              <View style={styles.timeCol}>
-                <Text style={styles.timeLabel}>To</Text>
-                <Pressable
-                  disabled={disabled || !shift.enabled}
-                  onPress={() => setTimePicker({ shiftKey, bound: 'to' })}
-                  style={[styles.timeBtn, (disabled || !shift.enabled) && styles.timeBtnDisabled]}
-                >
-                  <Ionicons name="time-outline" size={15} color={colors.primary} />
-                  <Text style={styles.timeBtnText}>{shift.to}</Text>
-                </Pressable>
-              </View>
-            </View>
-          </View>
-        );
-      })}
-
-      {/* Time Picker Sub-Modal */}
-      <Modal
-        visible={Boolean(timePicker)}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setTimePicker(null)}
-      >
-        <View style={styles.pickerOverlay}>
-          <View style={styles.pickerCard}>
-            <View style={styles.pickerHeader}>
-              <Text style={styles.pickerTitle}>Select Time</Text>
-              <Pressable onPress={() => setTimePicker(null)}>
-                <Ionicons name="close" size={20} color={colors.textSecondary} />
+      {timePicker ? (
+        <FlatList
+          data={TIME_OPTIONS}
+          keyExtractor={(t) => t}
+          contentContainerStyle={styles.pickerListContent}
+          renderItem={({ item: t }) => {
+            const selected = t === currentSelectedTime;
+            return (
+              <Pressable
+                onPress={() => {
+                  updateShift(timePicker.shiftKey, { [timePicker.bound]: t });
+                  setTimePicker(null);
+                }}
+                style={({ pressed }) => [
+                  styles.pickerItem,
+                  selected && styles.pickerItemSelected,
+                  pressed && styles.pressed,
+                ]}
+              >
+                <Text style={[styles.pickerItemText, selected && styles.pickerItemTextSelected]}>
+                  {t}
+                </Text>
+                {selected ? <Ionicons name="checkmark-circle" size={18} color={colors.primary} /> : null}
               </Pressable>
-            </View>
-            <ScrollView style={styles.pickerList}>
-              {TIME_OPTIONS.map((t) => (
+            );
+          }}
+        />
+      ) : (
+        <>
+          {/* Day Tabs */}
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.dayTabsRow}>
+            {WEEK_DAYS.map((day) => {
+              const active = selectedDay === day.id;
+              const isOpen = schedule[day.id]?.isOpen;
+              return (
                 <Pressable
-                  key={t}
-                  onPress={() => {
-                    if (timePicker) {
-                      updateShift(timePicker.shiftKey, { [timePicker.bound]: t });
-                    }
-                    setTimePicker(null);
-                  }}
-                  style={styles.pickerItem}
+                  key={day.id}
+                  onPress={() => setSelectedDay(day.id)}
+                  style={[styles.dayTab, active && styles.dayTabActive]}
                 >
-                  <Text style={styles.pickerItemText}>{t}</Text>
+                  <Text style={[styles.dayTabText, active && styles.dayTabTextActive]}>
+                    {day.short}
+                  </Text>
+                  <View style={[styles.dot, { backgroundColor: isOpen ? colors.success : colors.textMuted }]} />
                 </Pressable>
-              ))}
-            </ScrollView>
+              );
+            })}
+          </ScrollView>
+
+          {/* Open / Closed Switch */}
+          <View style={styles.openCard}>
+            <View style={styles.openTextWrap}>
+              <Text style={styles.openTitle}>
+                {WEEK_DAYS.find((d) => d.id === selectedDay)?.label} Operations
+              </Text>
+              <Text style={styles.openSub}>
+                {currentDay.isOpen ? 'Store is open for scheduled shifts' : 'Store is closed on this day'}
+              </Text>
+            </View>
+            <Switch
+              value={currentDay.isOpen}
+              onValueChange={(val) => updateDay({ isOpen: val })}
+              trackColor={{ false: colors.border, true: colors.success }}
+              thumbColor={colors.textInverse}
+            />
           </View>
-        </View>
-      </Modal>
+
+          {/* Shift 1 & Shift 2 */}
+          {['shift1', 'shift2'].map((shiftKey, idx) => {
+            const shift = currentDay[shiftKey];
+            const disabled = !currentDay.isOpen;
+            return (
+              <View key={shiftKey} style={[styles.shiftCard, disabled && styles.shiftCardDisabled]}>
+                <View style={styles.shiftHeader}>
+                  <Text style={styles.shiftTitle}>Shift {idx + 1}</Text>
+                  <Switch
+                    disabled={disabled}
+                    value={Boolean(shift.enabled)}
+                    onValueChange={(val) => updateShift(shiftKey, { enabled: val })}
+                    trackColor={{ false: colors.border, true: colors.primary }}
+                    thumbColor={colors.textInverse}
+                  />
+                </View>
+
+                <View style={styles.timeRow}>
+                  <View style={styles.timeCol}>
+                    <Text style={styles.timeLabel}>From</Text>
+                    <Pressable
+                      disabled={disabled || !shift.enabled}
+                      onPress={() => setTimePicker({ shiftKey, bound: 'from' })}
+                      style={[styles.timeBtn, (disabled || !shift.enabled) && styles.timeBtnDisabled]}
+                    >
+                      <Ionicons name="time-outline" size={15} color={colors.primary} />
+                      <Text style={styles.timeBtnText}>{shift.from}</Text>
+                    </Pressable>
+                  </View>
+
+                  <View style={styles.timeCol}>
+                    <Text style={styles.timeLabel}>To</Text>
+                    <Pressable
+                      disabled={disabled || !shift.enabled}
+                      onPress={() => setTimePicker({ shiftKey, bound: 'to' })}
+                      style={[styles.timeBtn, (disabled || !shift.enabled) && styles.timeBtnDisabled]}
+                    >
+                      <Ionicons name="time-outline" size={15} color={colors.primary} />
+                      <Text style={styles.timeBtnText}>{shift.to}</Text>
+                    </Pressable>
+                  </View>
+                </View>
+              </View>
+            );
+          })}
+        </>
+      )}
     </MobileModalSheet>
   );
 }
@@ -284,36 +287,24 @@ const styles = StyleSheet.create({
   },
   timeBtnDisabled: { opacity: 0.5 },
   timeBtnText: { fontSize: typography.sizes.sm, fontWeight: typography.weights.semibold, color: colors.textPrimary },
-  pickerOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.55)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: spacing.xl,
+  pickerListContent: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
   },
-  pickerCard: {
-    width: '100%',
-    maxWidth: 320,
-    maxHeight: '65%',
-    backgroundColor: colors.surface,
-    borderRadius: radii.lg,
-    overflow: 'hidden',
-  },
-  pickerHeader: {
+  pickerItem: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    padding: spacing.md,
+    paddingVertical: 13,
+    paddingHorizontal: spacing.md,
+    borderRadius: radii.sm,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
   },
-  pickerTitle: { fontSize: typography.sizes.md, fontWeight: typography.weights.bold, color: colors.textPrimary },
-  pickerList: { maxHeight: 340 },
-  pickerItem: {
-    paddingVertical: 12,
-    paddingHorizontal: spacing.lg,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
+  pickerItemSelected: {
+    backgroundColor: colors.primarySoft,
   },
-  pickerItemText: { fontSize: typography.sizes.sm, fontWeight: typography.weights.regular, color: colors.textPrimary },
+  pickerItemText: { fontSize: typography.sizes.sm, fontWeight: typography.weights.medium, color: colors.textPrimary },
+  pickerItemTextSelected: { color: colors.primaryDark, fontWeight: typography.weights.bold },
+  pressed: { opacity: 0.75 },
 });

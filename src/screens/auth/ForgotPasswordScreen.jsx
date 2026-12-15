@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { BrandLogo } from '@/components/common/BrandLogo';
 import { AppButton } from '@/components/ui/AppButton';
@@ -15,13 +15,24 @@ import { typography } from '@/theme/typography';
 import { validateEmail } from '@/utils/validators';
 
 /**
- * Forgot Password screen mirroring resto-orbit-frontend ForgotPassword view.
+ * Forgot Password screen mirroring resto-orbit-frontend AuthForgotPassword.jsx.
+ * Includes 60s resend cooldown and navigation to Reset Password token verification.
  */
 export function ForgotPasswordScreen({ navigation }) {
   const [email, setEmail] = useState('');
   const [emailError, setEmailError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [emailSent, setEmailSent] = useState(false);
+  const [resendCooldown, setResendCooldown] = useState(0);
+  const [devToken, setDevToken] = useState('');
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return undefined;
+    const timer = setInterval(() => {
+      setResendCooldown((prev) => (prev > 1 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [resendCooldown]);
 
   async function handleSubmit() {
     const err = validateEmail(email);
@@ -34,8 +45,12 @@ export function ForgotPasswordScreen({ navigation }) {
     setIsSubmitting(true);
 
     try {
-      await authService.requestPasswordReset({ email });
+      const res = await authService.requestPasswordReset({ email });
+      if (res?.token) {
+        setDevToken(res.token);
+      }
       setEmailSent(true);
+      setResendCooldown(60);
     } catch (error) {
       setEmailError(getReadableErrorMessage(error));
     } finally {
@@ -59,11 +74,37 @@ export function ForgotPasswordScreen({ navigation }) {
             <Text style={styles.successSubtitle}>
               We sent password recovery instructions to {email.trim().toLowerCase()}.
             </Text>
+
             <AppButton
-              label="Back to Login"
-              onPress={() => navigation.navigate(AUTH_ROUTES.SIGN_IN)}
+              label="Enter Reset Token"
+              onPress={() =>
+                navigation.navigate(AUTH_ROUTES.RESET_PASSWORD, {
+                  token: devToken || '',
+                })
+              }
               style={styles.fullBtn}
             />
+
+            <AppButton
+              label={
+                resendCooldown > 0
+                  ? `Resend Link (${resendCooldown}s)`
+                  : 'Resend Reset Link'
+              }
+              variant="secondary"
+              disabled={resendCooldown > 0}
+              loading={isSubmitting}
+              onPress={handleSubmit}
+              style={[styles.fullBtn, styles.secondaryAction]}
+            />
+
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => navigation.navigate(AUTH_ROUTES.SIGN_IN)}
+              style={styles.backLinkWrap}
+            >
+              <Text style={styles.linkText}>Back to Login</Text>
+            </Pressable>
           </View>
         ) : (
           <>
@@ -79,7 +120,7 @@ export function ForgotPasswordScreen({ navigation }) {
 
             <Text style={styles.helperText}>
               Enter the email associated with your RestoOrbit account and we will send reset
-              link.
+              instructions.
             </Text>
 
             <AppInput
@@ -97,6 +138,14 @@ export function ForgotPasswordScreen({ navigation }) {
             />
 
             <AppButton label="Send Reset Link" onPress={handleSubmit} loading={isSubmitting} />
+
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => navigation.navigate(AUTH_ROUTES.RESET_PASSWORD)}
+              style={styles.tokenLinkWrap}
+            >
+              <Text style={styles.linkText}>Already have a reset token?</Text>
+            </Pressable>
           </>
         )}
       </AppCard>
@@ -165,5 +214,15 @@ const styles = StyleSheet.create({
   },
   fullBtn: {
     width: '100%',
+  },
+  secondaryAction: {
+    marginTop: spacing.sm,
+  },
+  backLinkWrap: {
+    marginTop: spacing.md,
+  },
+  tokenLinkWrap: {
+    alignItems: 'center',
+    marginTop: spacing.md,
   },
 });

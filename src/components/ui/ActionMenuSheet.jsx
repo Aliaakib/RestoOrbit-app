@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import { useEffect, useRef } from 'react';
 import { Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { colors } from '@/theme/colors';
 import { radii, spacing } from '@/theme/spacing';
@@ -6,9 +7,44 @@ import { typography } from '@/theme/typography';
 
 /**
  * Clean iOS/Android-style bottom Action Sheet for card actions.
- * Keeps list cards uncluttered while exposing all management actions clearly.
+ * Defers action execution until the modal finishes dismissing on iOS so follow-up
+ * modals (Edit, Permissions, Delete, etc.) always present cleanly without UIKit collisions.
  */
 export function ActionMenuSheet({ visible, onClose, title, subtitle, actions = [] }) {
+  const pendingActionRef = useRef(null);
+  const fallbackTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (fallbackTimerRef.current) {
+        clearTimeout(fallbackTimerRef.current);
+      }
+    };
+  }, []);
+
+  const flushPendingAction = () => {
+    if (fallbackTimerRef.current) {
+      clearTimeout(fallbackTimerRef.current);
+      fallbackTimerRef.current = null;
+    }
+    const fn = pendingActionRef.current;
+    pendingActionRef.current = null;
+    if (typeof fn === 'function') {
+      fn();
+    }
+  };
+
+  const handleActionPress = (actionCallback) => {
+    pendingActionRef.current = actionCallback || null;
+    onClose?.();
+    if (Platform.OS === 'ios') {
+      // Fallback in case onDismiss doesn't fire on fast close.
+      fallbackTimerRef.current = setTimeout(flushPendingAction, 380);
+    } else {
+      fallbackTimerRef.current = setTimeout(flushPendingAction, 90);
+    }
+  };
+
   return (
     <Modal
       visible={visible}
@@ -16,6 +52,7 @@ export function ActionMenuSheet({ visible, onClose, title, subtitle, actions = [
       animationType="slide"
       statusBarTranslucent
       onRequestClose={onClose}
+      onDismiss={flushPendingAction}
     >
       <View style={styles.overlay}>
         <Pressable style={styles.backdrop} onPress={onClose} />
@@ -68,10 +105,7 @@ export function ActionMenuSheet({ visible, onClose, title, subtitle, actions = [
                 <Pressable
                   key={act.key || act.label}
                   accessibilityRole="button"
-                  onPress={() => {
-                    onClose();
-                    act.onPress?.();
-                  }}
+                  onPress={() => handleActionPress(act.onPress)}
                   style={({ pressed }) => [
                     styles.row,
                     idx === actions.length - 1 && styles.rowLast,

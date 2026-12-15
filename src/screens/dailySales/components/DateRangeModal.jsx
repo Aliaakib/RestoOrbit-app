@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { AppButton } from '@/components/ui/AppButton';
 import { formatDateToYMD, formatUsaDate, getDayCount, parseDateLocal } from '@/screens/dailySales/dailySalesUtils';
@@ -49,6 +49,30 @@ export function DateRangeModal({
   onConfirm,
   onReset,
 }) {
+  return (
+    <Modal visible={visible} transparent animationType="fade" statusBarTranslucent onRequestClose={onClose}>
+      {visible ? (
+        <DateRangeModalBody
+          onClose={onClose}
+          isAdmin={isAdmin}
+          startDate={startDate}
+          endDate={endDate}
+          onConfirm={onConfirm}
+          onReset={onReset}
+        />
+      ) : null}
+    </Modal>
+  );
+}
+
+function DateRangeModalBody({
+  onClose,
+  isAdmin,
+  startDate,
+  endDate,
+  onConfirm,
+  onReset,
+}) {
   const [draftStart, setDraftStart] = useState(() => parseDateLocal(startDate));
   const [draftEnd, setDraftEnd] = useState(() => parseDateLocal(endDate || startDate));
   const [pickingEnd, setPickingEnd] = useState(false);
@@ -56,17 +80,6 @@ export function DateRangeModal({
     const d = parseDateLocal(startDate);
     return { year: d.getFullYear(), month: d.getMonth() };
   });
-
-  useEffect(() => {
-    if (visible) {
-      const s = parseDateLocal(startDate);
-      const e = parseDateLocal(endDate || startDate);
-      setDraftStart(s);
-      setDraftEnd(e);
-      setPickingEnd(false);
-      setViewMonth({ year: s.getFullYear(), month: s.getMonth() });
-    }
-  }, [visible, startDate, endDate]);
 
   const today = useMemo(() => parseDateLocal(new Date()), []);
   const todayYmd = useMemo(() => formatDateToYMD(today), [today]);
@@ -128,9 +141,9 @@ export function DateRangeModal({
   }
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <View style={styles.backdrop}>
-        <View style={styles.sheet}>
+    <View style={styles.backdrop}>
+      <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+      <View style={styles.sheet}>
           <View style={styles.header}>
             <View>
               <Text style={styles.title}>
@@ -272,7 +285,6 @@ export function DateRangeModal({
           </View>
         </View>
       </View>
-    </Modal>
   );
 }
 

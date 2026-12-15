@@ -5,6 +5,7 @@ export const AUTH_ROUTES = Object.freeze({
   SIGN_IN: 'SignIn',
   REGISTER: 'Register',
   FORGOT_PASSWORD: 'ForgotPassword',
+  RESET_PASSWORD: 'ResetPassword',
 });
 
 export const MAIN_TABS = Object.freeze({

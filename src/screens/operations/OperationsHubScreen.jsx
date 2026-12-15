@@ -1,9 +1,11 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { AppCard } from '@/components/ui/AppCard';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { ScreenContainer } from '@/components/ui/ScreenContainer';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { OPERATIONAL_MODULES } from '@/config/modules';
+import { useAuth } from '@/hooks/useAuth';
 import { APP_ROUTES } from '@/navigation/routes';
 import { colors } from '@/theme/colors';
 import { radii, spacing } from '@/theme/spacing';
@@ -14,6 +16,13 @@ import { typography } from '@/theme/typography';
  * from resto-orbit-frontend/src/core/navigation/menu.js.
  */
 export function OperationsHubScreen({ navigation }) {
+  const { isAdmin, hasModuleAccess } = useAuth();
+
+  const visibleModules = OPERATIONAL_MODULES.filter((mod) => {
+    if (isAdmin) return true;
+    return hasModuleAccess(mod.key);
+  });
+
   function handleOpenModule(mod) {
     if (mod.routeTarget === APP_ROUTES.MODULE_PREVIEW) {
       navigation.navigate(APP_ROUTES.MODULE_PREVIEW, { moduleInfo: mod });
@@ -30,8 +39,15 @@ export function OperationsHubScreen({ navigation }) {
         POS, and kitchen display workflows.
       </Text>
 
-      <View style={styles.grid}>
-        {OPERATIONAL_MODULES.map((mod) => (
+      {visibleModules.length === 0 ? (
+        <EmptyState
+          icon="lock-closed-outline"
+          title="No Modules Enabled"
+          subtitle="Contact your administrator to grant operational module permissions."
+        />
+      ) : (
+        <View style={styles.grid}>
+          {visibleModules.map((mod) => (
           <Pressable
             key={mod.key}
             accessibilityRole="button"
@@ -55,8 +71,9 @@ export function OperationsHubScreen({ navigation }) {
               </Text>
             </AppCard>
           </Pressable>
-        ))}
-      </View>
+          ))}
+        </View>
+      )}
     </ScreenContainer>
   );
 }

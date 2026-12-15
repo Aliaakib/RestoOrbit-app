@@ -1,10 +1,23 @@
 import { env } from '@/config/env';
 import { httpClient } from './httpClient';
 
+function unwrapAuthPayload(res) {
+  const data = res?.data && typeof res.data === 'object' ? res.data : res;
+  if (!data || typeof data !== 'object') {
+    return null;
+  }
+
+  const token = data.token || data.accessToken || null;
+  return {
+    ...data,
+    token,
+    accessToken: token,
+  };
+}
+
 /**
  * Authentication domain service.
- * Mirrors resto-orbit-frontend auth endpoints and runs in local demo mode
- * until EXPO_PUBLIC_API_URL is configured.
+ * Mirrors resto-orbit-backend /api/v1/auth endpoints.
  */
 export const authService = {
   async signIn({ email, password }) {
@@ -12,43 +25,37 @@ export const authService = {
       await new Promise((resolve) => setTimeout(resolve, 400));
 
       return {
+        token: 'demo-local-session-token',
         accessToken: 'demo-local-session-token',
         user: {
           id: 'USR-001',
           name: 'Sarah Jenkins',
+          firstName: 'Sarah',
+          lastName: 'Jenkins',
           email: email.trim().toLowerCase(),
-          role: 'Admin',
+          role: 'admin',
+          roleLabel: 'Admin',
           storeName: 'Downtown Bistro (Main)',
         },
+        enabledModules: [
+          'daily_sales',
+          'stores_management',
+          'users_management',
+          'cashier',
+          'pos_orders',
+          'kitchen_display',
+          'menu_inventory',
+          'reports_analytics',
+        ],
       };
     }
 
-    return httpClient.post(
+    const res = await httpClient.post(
       '/auth/login',
       { email: email.trim().toLowerCase(), password },
       { requiresAuth: false }
     );
-  },
-
-  async register({ firstName, lastName, email, password, organizationName }) {
-    if (env.isDemoApiMode) {
-      await new Promise((resolve) => setTimeout(resolve, 450));
-      return {
-        message: `Account created for ${firstName} ${lastName} (${organizationName}).`,
-      };
-    }
-
-    return httpClient.post(
-      '/auth/register',
-      {
-        firstName: firstName.trim(),
-        lastName: lastName.trim(),
-        email: email.trim().toLowerCase(),
-        password,
-        organizationName: organizationName.trim(),
-      },
-      { requiresAuth: false }
-    );
+    return unwrapAuthPayload(res);
   },
 
   async requestPasswordReset({ email }) {
@@ -59,11 +66,38 @@ export const authService = {
       };
     }
 
-    return httpClient.post(
+    const res = await httpClient.post(
       '/auth/forgot-password',
       { email: email.trim().toLowerCase() },
       { requiresAuth: false }
     );
+    return res?.data || res;
+  },
+
+  async verifyResetToken(token) {
+    if (env.isDemoApiMode) {
+      return { valid: true, email: 'demo@restoorbit.com', firstName: 'Demo', lastName: 'User' };
+    }
+
+    const qs = new URLSearchParams({ token: String(token || '').trim() }).toString();
+    const res = await httpClient.get(`/auth/verify-reset-token?${qs}`, {
+      requiresAuth: false,
+      disableDedupe: true,
+    });
+    return res?.data || res;
+  },
+
+  async resetPassword({ token, password, confirmPassword }) {
+    if (env.isDemoApiMode) {
+      return { success: true, message: 'Password reset successfully.' };
+    }
+
+    const res = await httpClient.post(
+      '/auth/reset-password',
+      { token: String(token || '').trim(), password, confirmPassword },
+      { requiresAuth: false }
+    );
+    return res?.data || res;
   },
 
   async getCurrentUser() {
@@ -71,7 +105,8 @@ export const authService = {
       return null;
     }
 
-    return httpClient.get('/auth/me');
+    const res = await httpClient.get('/auth/me', { disableDedupe: true });
+    return unwrapAuthPayload(res);
   },
 
   async signOut() {

@@ -8,6 +8,11 @@ export const STORAGE_KEYS = Object.freeze({
   ACCESS_TOKEN: 'restoorbit.auth.access_token',
   REFRESH_TOKEN: 'restoorbit.auth.refresh_token',
   USER_SESSION: 'restoorbit.auth.user_session',
+  ORGANIZATION_SESSION: 'restoorbit.auth.organization_session',
+  STORE_SESSION: 'restoorbit.auth.store_session',
+  STORES_SESSION: 'restoorbit.auth.stores_session',
+  ENABLED_MODULES: 'restoorbit.auth.enabled_modules',
+  MODULE_PERMISSIONS: 'restoorbit.auth.module_permissions',
   THEME_PREFERENCE: 'restoorbit.prefs.theme',
   ONBOARDING_COMPLETED: 'restoorbit.prefs.onboarding_completed',
 });
@@ -19,7 +24,7 @@ export const AUTH_STATUS = Object.freeze({
 });
 
 export const HTTP_CONFIG = Object.freeze({
-  DEFAULT_TIMEOUT_MS: 15000,
+  DEFAULT_TIMEOUT_MS: 30000,
   JSON_CONTENT_TYPE: 'application/json',
 });
 

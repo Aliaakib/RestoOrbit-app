@@ -8,30 +8,42 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors } from '@/theme/colors';
 import { radii, spacing } from '@/theme/spacing';
 import { typography } from '@/theme/typography';
 
 /**
- * Shared professional mobile bottom-sheet / card modal container.
- * Provides consistent header, keyboard-aware scrollable body, and sticky footer actions.
+ * Shared professional mobile bottom-sheet modal container.
+ * Uses explicit window-dimension heights (safe on Yoga/Fabric iOS & Android),
+ * supports `onBackPress` + `scrollable={false}` for seamless in-sheet picker views
+ * without ever stacking native <Modal>s on iOS.
  */
 export function MobileModalSheet({
   visible,
   onClose,
+  onBackPress = null,
   title,
   subtitle,
   children,
+  scrollable = true,
   primaryLabel = 'Save',
   onPrimaryPress,
   primaryTone = 'primary', // 'primary' | 'danger' | 'warning'
   primaryDisabled = false,
   cancelLabel = 'Cancel',
   loading = false,
-  maxHeight = '88%',
 }) {
+  const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
+
+  const topClearance = Math.max(insets.top, spacing.md) + spacing.sm;
+  const sheetMaxHeight = Math.max(320, Math.round(windowHeight - topClearance));
+  const listModeHeight = Math.max(320, Math.round((windowHeight - topClearance) * 0.78));
+
   const primaryBg =
     primaryTone === 'danger'
       ? colors.danger
@@ -45,10 +57,10 @@ export function MobileModalSheet({
       animationType="slide"
       transparent
       statusBarTranslucent
-      onRequestClose={loading ? undefined : onClose}
+      onRequestClose={loading ? undefined : onBackPress || onClose}
     >
       <KeyboardAvoidingView
-        style={styles.overlay}
+        style={[styles.overlay, { paddingTop: topClearance }]}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <Pressable
@@ -57,9 +69,20 @@ export function MobileModalSheet({
           accessibilityLabel="Close modal"
         />
 
-        <View style={[styles.sheet, { maxHeight }]}>
+        <View style={[styles.sheet, { maxHeight: sheetMaxHeight }]}>
           {/* Header */}
           <View style={styles.header}>
+            {onBackPress ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Back"
+                onPress={onBackPress}
+                style={({ pressed }) => [styles.backBtn, pressed && styles.pressed]}
+              >
+                <Ionicons name="arrow-back" size={20} color={colors.textPrimary} />
+              </Pressable>
+            ) : null}
+
             <View style={styles.headerTextWrap}>
               <Text style={styles.title} numberOfLines={1}>
                 {title}
@@ -70,6 +93,7 @@ export function MobileModalSheet({
                 </Text>
               ) : null}
             </View>
+
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Close"
@@ -81,19 +105,38 @@ export function MobileModalSheet({
             </Pressable>
           </View>
 
-          {/* Scrollable Body */}
-          <ScrollView
-            style={styles.body}
-            contentContainerStyle={styles.bodyContent}
-            keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}
-          >
-            {children}
-          </ScrollView>
+          {/* Body: Scrollable Form OR Flex List Container */}
+          {scrollable ? (
+            <ScrollView
+              style={styles.body}
+              contentContainerStyle={styles.bodyContent}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+            >
+              {children}
+            </ScrollView>
+          ) : (
+            <View
+              style={[
+                styles.nonScrollBody,
+                {
+                  height: listModeHeight,
+                  paddingBottom: Math.max(insets.bottom, spacing.md),
+                },
+              ]}
+            >
+              {children}
+            </View>
+          )}
 
           {/* Sticky Footer */}
           {onPrimaryPress ? (
-            <View style={styles.footer}>
+            <View
+              style={[
+                styles.footer,
+                { paddingBottom: Math.max(insets.bottom, spacing.md) },
+              ]}
+            >
               <Pressable
                 accessibilityRole="button"
                 disabled={loading}
@@ -150,27 +193,37 @@ const styles = StyleSheet.create({
   },
   header: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: spacing.lg,
-    paddingTop: spacing.lg,
+    paddingTop: spacing.md,
     paddingBottom: spacing.md,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
     backgroundColor: colors.surface,
-    gap: spacing.md,
+    gap: spacing.sm,
+  },
+  backBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: radii.full,
+    backgroundColor: colors.surfaceMuted,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   headerTextWrap: {
     flex: 1,
   },
   title: {
-    fontSize: typography.sizes.lg, fontWeight: typography.weights.bold,
+    fontSize: typography.sizes.lg,
+    fontWeight: typography.weights.bold,
     color: colors.textPrimary,
   },
   subtitle: {
-    fontSize: typography.sizes.xs, fontWeight: typography.weights.regular,
+    fontSize: typography.sizes.xs,
+    fontWeight: typography.weights.regular,
     color: colors.textSecondary,
-    marginTop: 3,
+    marginTop: 2,
   },
   closeBtn: {
     width: 34,
@@ -188,14 +241,16 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.lg,
     gap: spacing.md,
   },
+  nonScrollBody: {
+    width: '100%',
+  },
   footer: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'flex-end',
     gap: spacing.sm,
     paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
-    paddingBottom: Platform.OS === 'ios' ? spacing.xl : spacing.md,
+    paddingTop: spacing.md,
     borderTopWidth: 1,
     borderTopColor: colors.border,
     backgroundColor: colors.surface,
@@ -211,7 +266,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   cancelText: {
-    fontSize: typography.sizes.sm, fontWeight: typography.weights.semibold,
+    fontSize: typography.sizes.sm,
+    fontWeight: typography.weights.semibold,
     color: colors.textSecondary,
   },
   primaryBtn: {
@@ -223,7 +279,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   primaryText: {
-    fontSize: typography.sizes.sm, fontWeight: typography.weights.semibold,
+    fontSize: typography.sizes.sm,
+    fontWeight: typography.weights.semibold,
     color: colors.textInverse,
   },
   btnDisabled: {

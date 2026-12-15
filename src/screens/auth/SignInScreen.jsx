@@ -1,4 +1,3 @@
-import { Ionicons } from '@expo/vector-icons';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { BrandLogo } from '@/components/common/BrandLogo';
@@ -20,8 +19,8 @@ import { validateSignInForm } from '@/utils/validators';
  */
 export function SignInScreen({ navigation }) {
   const { signIn } = useAuth();
-  const [email, setEmail] = useState('sarah.jenkins@restoorbit.com');
-  const [password, setPassword] = useState('orbit1234');
+  const [email, setEmail] = useState(env.isDemoApiMode ? 'sarah.jenkins@restoorbit.com' : '');
+  const [password, setPassword] = useState(env.isDemoApiMode ? 'orbit1234' : '');
   const [fieldErrors, setFieldErrors] = useState({});
   const [formError, setFormError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);

@@ -3,6 +3,7 @@ import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BrandLogo } from '@/components/common/BrandLogo';
+import { useAuth } from '@/hooks/useAuth';
 import { DailySalesScreen } from '@/screens/dailySales/DailySalesScreen';
 import { OperationsHubScreen } from '@/screens/operations/OperationsHubScreen';
 import { SettingsScreen } from '@/screens/settings/SettingsScreen';
@@ -36,6 +37,11 @@ function HeaderBrandMark() {
  */
 export function MainTabNavigator() {
   const insets = useSafeAreaInsets();
+  const { isAdmin, hasModuleAccess } = useAuth();
+
+  const canDailySales = isAdmin || hasModuleAccess('daily_sales');
+  const canStores = isAdmin || hasModuleAccess('stores_management');
+  const canUsers = isAdmin || hasModuleAccess('users_management');
 
   return (
     <Tab.Navigator
@@ -71,18 +77,24 @@ export function MainTabNavigator() {
         },
       })}
     >
-      <Tab.Screen
-        name={MAIN_TABS.DAILY_SALES}
-        component={DailySalesScreen}
-        options={{ title: 'Daily Sales' }}
-      />
-      <Tab.Screen name={MAIN_TABS.STORES} component={StoresScreen} options={{ title: 'Stores' }} />
+      {canDailySales ? (
+        <Tab.Screen
+          name={MAIN_TABS.DAILY_SALES}
+          component={DailySalesScreen}
+          options={{ title: 'Daily Sales' }}
+        />
+      ) : null}
+      {canStores ? (
+        <Tab.Screen name={MAIN_TABS.STORES} component={StoresScreen} options={{ title: 'Stores' }} />
+      ) : null}
       <Tab.Screen
         name={MAIN_TABS.OPERATIONS}
         component={OperationsHubScreen}
         options={{ title: 'Operations' }}
       />
-      <Tab.Screen name={MAIN_TABS.USERS} component={UsersScreen} options={{ title: 'Users' }} />
+      {canUsers ? (
+        <Tab.Screen name={MAIN_TABS.USERS} component={UsersScreen} options={{ title: 'Users' }} />
+      ) : null}
       <Tab.Screen
         name={MAIN_TABS.SETTINGS}
         component={SettingsScreen}

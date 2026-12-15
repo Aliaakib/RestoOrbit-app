@@ -95,6 +95,8 @@ export function ShiftEntryScreen({ route, navigation }) {
 
   const [sessionSeconds, setSessionSeconds] = useState(0);
   const [isTimingActive, setIsTimingActive] = useState(false);
+  const [shift1NetSales, setShift1NetSales] = useState(0);
+  const loadedShift1KeyRef = useRef('');
   const initialSnapshotRef = useRef('');
   const isNavigatingAwayRef = useRef(false);
   const scrollRef = useRef(null);
@@ -139,9 +141,24 @@ export function ShiftEntryScreen({ route, navigation }) {
       dailySalesService.getActiveCashiers().catch(() => []),
     ]).then(([storeList, managerList, cashierList]) => {
       if (!mounted) return;
-      setStores(Array.isArray(storeList) ? storeList : []);
+      const validStores = Array.isArray(storeList) ? storeList : [];
+      setStores(validStores);
       setManagers(Array.isArray(managerList) ? managerList : []);
       setCashiers(Array.isArray(cashierList) ? cashierList : []);
+
+      if (!shiftId && validStores.length > 0) {
+        const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+        setShiftData((prev) => {
+          if (uuidRegex.test(String(prev.storeId || ''))) return prev;
+          const firstStore = validStores[0];
+          return {
+            ...prev,
+            storeId: firstStore.id,
+            storeCode: firstStore.code || prev.storeCode,
+            storeName: firstStore.name || prev.storeName,
+          };
+        });
+      }
     });
     return () => {
       mounted = false;
@@ -164,18 +181,37 @@ export function ShiftEntryScreen({ route, navigation }) {
         if (data.requireCashier !== undefined && data.requireCashier !== null) {
           setShiftRequireCashier(Boolean(data.requireCashier));
         }
+        const resolvedShift = data.shift || 'Shift 1';
+        const resolvedStoreId = data.storeId || assignedStore.id;
+        const resolvedDate = formatDateToYMD(data.rawDate || data.date || new Date());
+        const hasShift1NetSales = data.shift1NetSales !== undefined && data.shift1NetSales !== null;
+        const s1NetSales = resolvedShift === 'Shift 2' && hasShift1NetSales ? Number(data.shift1NetSales) || 0 : 0;
+        if (resolvedShift === 'Shift 2' && hasShift1NetSales && resolvedStoreId && resolvedDate) {
+          loadedShift1KeyRef.current = `${resolvedStoreId}_${resolvedDate}`;
+        } else {
+          loadedShift1KeyRef.current = '';
+        }
+        setShift1NetSales(s1NetSales);
+
+        const rawOverview = { ...DEFAULT_OVERVIEW_DATA, ...(data.overview || {}) };
+        const s2NetSales = Number(rawOverview.netSales ?? 0) || 0;
+        const computedOverview =
+          resolvedShift === 'Shift 2'
+            ? { ...rawOverview, thisYearSales: Number((s1NetSales + s2NetSales).toFixed(2)) }
+            : rawOverview;
+
         const normalized = {
           id: data.id || shiftId,
           shiftCode: data.shiftCode || shiftId,
-          storeId: data.storeId || assignedStore.id,
+          storeId: resolvedStoreId,
           storeCode: data.storeCode || assignedStore.code,
           storeName: data.storeName || assignedStore.name,
-          shift: data.shift || 'Shift 1',
-          date: formatDateToYMD(data.rawDate || data.date || new Date()),
+          shift: resolvedShift,
+          date: resolvedDate,
           shiftTime:
             data.shiftTime ||
             data.shiftTiming ||
-            SHIFT_TIMINGS[data.shift || 'Shift 1'],
+            SHIFT_TIMINGS[resolvedShift],
           manager: data.manager && data.manager !== '-' ? data.manager : '',
           weather: data.weather && data.weather !== '-' ? data.weather : '',
           event: data.event && data.event !== '-' ? data.event : '',
@@ -186,7 +222,7 @@ export function ShiftEntryScreen({ route, navigation }) {
           totalDurationSeconds: Number(data.totalDurationSeconds || 0),
           safeCount: normalizeSafeCountData(data.safeCount),
           registers: normalizeRegistersData(data.registers),
-          overview: { ...DEFAULT_OVERVIEW_DATA, ...(data.overview || {}) },
+          overview: computedOverview,
         };
         initialSnapshotRef.current = getFormSnapshot(normalized);
         setShiftData(normalized);
@@ -220,6 +256,54 @@ export function ShiftEntryScreen({ route, navigation }) {
     const id = setInterval(() => setSessionSeconds((s) => s + 1), 1000);
     return () => clearInterval(id);
   }, [isTimingActive]);
+
+  // Dynamically fetch Shift 1 Net Sales when in Shift 2 and store/date/shift changes
+  useEffect(() => {
+    if (loading) return undefined;
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (shiftData.shift !== 'Shift 2' || !uuidRegex.test(String(shiftData.storeId || '')) || !shiftData.date) {
+      if (shiftData.shift !== 'Shift 2') {
+        loadedShift1KeyRef.current = '';
+        setShift1NetSales(0);
+      }
+      return undefined;
+    }
+
+    const key = `${shiftData.storeId}_${shiftData.date}`;
+    if (loadedShift1KeyRef.current === key) {
+      return undefined;
+    }
+
+    let mounted = true;
+    const shift1SlotId = `slot_${shiftData.storeId}_${shiftData.date}_Shift_1`;
+    dailySalesService
+      .getShiftById(shift1SlotId)
+      .then((s1Data) => {
+        if (!mounted) return;
+        const s1NetSales = Number(s1Data?.overview?.netSales ?? 0) || 0;
+        loadedShift1KeyRef.current = key;
+        setShift1NetSales(s1NetSales);
+        setShiftData((prev) => {
+          if (prev.shift !== 'Shift 2') return prev;
+          const s2NetSales = Number(prev.overview?.netSales ?? 0) || 0;
+          return {
+            ...prev,
+            overview: {
+              ...prev.overview,
+              thisYearSales: Number((s1NetSales + s2NetSales).toFixed(2)),
+            },
+          };
+        });
+      })
+      .catch(() => {
+        if (!mounted) return;
+        setShift1NetSales(0);
+      });
+
+    return () => {
+      mounted = false;
+    };
+  }, [loading, shiftData.shift, shiftData.storeId, shiftData.date]);
 
   const isFormDirty = useCallback(() => {
     if (!initialSnapshotRef.current) return false;
@@ -320,15 +404,25 @@ export function ShiftEntryScreen({ route, navigation }) {
     }));
   }, []);
 
-  const handleUpdateOverview = useCallback((changes) => {
-    setShiftData((prev) => ({
-      ...prev,
-      overview: {
-        ...prev.overview,
-        ...changes,
-      },
-    }));
-  }, []);
+  const handleUpdateOverview = useCallback(
+    (changes) => {
+      setShiftData((prev) => {
+        const nextOverview = {
+          ...prev.overview,
+          ...changes,
+        };
+        if (prev.shift === 'Shift 2' && changes.netSales !== undefined) {
+          const s2NetSales = Number(changes.netSales) || 0;
+          nextOverview.thisYearSales = Number((shift1NetSales + s2NetSales).toFixed(2));
+        }
+        return {
+          ...prev,
+          overview: nextOverview,
+        };
+      });
+    },
+    [shift1NetSales]
+  );
 
   function switchTab(nextTab) {
     setActiveTab(nextTab);

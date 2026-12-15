@@ -1,6 +1,18 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useEffect, useMemo, useState } from 'react';
-import { FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useMemo, useState } from 'react';
+import {
+  FlatList,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  useWindowDimensions,
+  View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors } from '@/theme/colors';
 import { radii, spacing } from '@/theme/spacing';
 import { typography } from '@/theme/typography';
@@ -21,10 +33,14 @@ export function SelectModal({
   searchPlaceholder = 'Search...',
 }) {
   const [query, setQuery] = useState('');
+  const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
+  const sheetMaxHeight = Math.max(300, Math.round(windowHeight * 0.74));
 
-  useEffect(() => {
-    if (visible) setQuery('');
-  }, [visible]);
+  const handleClose = () => {
+    setQuery('');
+    onClose?.();
+  };
 
   const normalizedOptions = useMemo(
     () =>
@@ -50,12 +66,30 @@ export function SelectModal({
   );
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <View style={styles.backdrop}>
-        <View style={styles.sheet}>
+    <Modal
+      visible={visible}
+      transparent
+      animationType="slide"
+      statusBarTranslucent
+      onRequestClose={handleClose}
+    >
+      <KeyboardAvoidingView
+        style={[styles.backdrop, { paddingTop: Math.max(insets.top, spacing.md) }]}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <Pressable style={styles.dismissOverlay} onPress={handleClose} />
+        <View
+          style={[
+            styles.sheet,
+            {
+              maxHeight: sheetMaxHeight,
+              paddingBottom: Math.max(insets.bottom, spacing.md),
+            },
+          ]}
+        >
           <View style={styles.header}>
             <Text style={styles.title}>{title}</Text>
-            <Pressable onPress={onClose} hitSlop={10} accessibilityRole="button">
+            <Pressable onPress={handleClose} hitSlop={10} accessibilityRole="button">
               <Ionicons name="close" size={22} color={colors.textSecondary} />
             </Pressable>
           </View>
@@ -84,7 +118,7 @@ export function SelectModal({
               style={styles.customBtn}
               onPress={() => {
                 onSelect(trimmedQuery);
-                onClose();
+                handleClose();
               }}
             >
               <Ionicons name="add-circle-outline" size={18} color={colors.primary} />
@@ -97,6 +131,7 @@ export function SelectModal({
             keyExtractor={(item, index) => `${item.value}-${index}`}
             style={styles.list}
             keyboardShouldPersistTaps="handled"
+            initialNumToRender={20}
             renderItem={({ item }) => {
               const selected = String(item.value) === String(selectedValue);
               return (
@@ -104,7 +139,7 @@ export function SelectModal({
                   style={[styles.optionRow, selected && styles.optionRowSelected]}
                   onPress={() => {
                     onSelect(item.value, item);
-                    onClose();
+                    handleClose();
                   }}
                 >
                   <View style={styles.optionTextWrap}>
@@ -126,7 +161,7 @@ export function SelectModal({
             }
           />
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
@@ -137,12 +172,16 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(19, 25, 32, 0.5)',
     justifyContent: 'flex-end',
   },
+  dismissOverlay: {
+    ...StyleSheet.absoluteFillObject,
+  },
   sheet: {
     backgroundColor: colors.surface,
     borderTopLeftRadius: radii.lg,
     borderTopRightRadius: radii.lg,
-    padding: spacing.md,
-    maxHeight: '72%',
+    paddingTop: spacing.md,
+    paddingHorizontal: spacing.md,
+    maxHeight: '76%',
   },
   header: {
     flexDirection: 'row',

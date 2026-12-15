@@ -19,7 +19,7 @@ import { getInitials } from '@/utils/formatters';
  * Account, organization navigation, device diagnostics, and secure sign-out screen.
  */
 export function SettingsScreen({ navigation }) {
-  const { user, signOut } = useAuth();
+  const { user, organization, signOut } = useAuth();
   const { isOnline, connectionType } = useNetworkStatus();
   const [isSigningOut, setIsSigningOut] = useState(false);
 
@@ -39,9 +39,13 @@ export function SettingsScreen({ navigation }) {
           <Text style={styles.avatarText}>{getInitials(user?.name || 'RestoOrbit')}</Text>
         </View>
         <View style={styles.profileMain}>
-          <Text style={styles.profileName}>{user?.name || 'Sarah Jenkins'}</Text>
-          <Text style={styles.profileEmail}>{user?.email || 'sarah.jenkins@restoorbit.com'}</Text>
-          <StatusBadge label={user?.role || 'Admin'} tone="primary" style={styles.roleBadge} />
+          <Text style={styles.profileName}>{user?.name || 'User'}</Text>
+          <Text style={styles.profileEmail}>{user?.email || '—'}</Text>
+          <StatusBadge
+            label={user?.roleLabel || user?.role || 'Staff'}
+            tone="primary"
+            style={styles.roleBadge}
+          />
         </View>
       </AppCard>
 
@@ -54,7 +58,9 @@ export function SettingsScreen({ navigation }) {
             <BrandLogo variant="icon" width={36} height={36} />
             <View>
               <Text style={styles.navTitle}>About Organization</Text>
-              <Text style={styles.navSubtitle}>Company profile, root admin & branch modules</Text>
+              <Text style={styles.navSubtitle}>
+                {organization?.name || user?.organizationName || 'Company profile, root admin & branch modules'}
+              </Text>
             </View>
           </View>
           <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
@@ -66,7 +72,8 @@ export function SettingsScreen({ navigation }) {
         <InfoRow label="Application" value={env.appName} />
         <InfoRow label="Version" value={env.appVersion} />
         <InfoRow label="Platform" value={`${Platform.OS.toUpperCase()} (${Platform.Version})`} />
-        <InfoRow label="API Mode" value={env.isDemoApiMode ? 'Demo (Local)' : 'Live Endpoint'} />
+        <InfoRow label="API Mode" value={env.isDemoApiMode ? 'Demo (Local)' : 'Live Backend'} />
+        <InfoRow label="API URL" value={env.apiUrl || 'Not configured'} />
         <InfoRow label="Connectivity" value={isOnline ? `Online (${connectionType})` : 'Offline'} />
         <InfoRow label="Token Storage" value="Encrypted SecureStore" />
       </AppCard>
@@ -170,6 +177,9 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
   },
   value: {
+    flexShrink: 1,
+    textAlign: 'right',
+    marginLeft: spacing.sm,
     fontSize: typography.sizes.sm,
     fontWeight: typography.weights.medium,
     color: colors.textPrimary,

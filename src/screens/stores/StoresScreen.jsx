@@ -4,6 +4,7 @@ import {
   ActivityIndicator,
   Alert,
   FlatList,
+  Keyboard,
   Pressable,
   RefreshControl,
   StyleSheet,
@@ -17,11 +18,13 @@ import { AppCard } from '@/components/ui/AppCard';
 import { AppInput } from '@/components/ui/AppInput';
 import { ConfirmDialogModal } from '@/components/ui/ConfirmDialogModal';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { LocationPickerBody } from '@/components/ui/LocationPickerModal';
 import { MobileModalSheet } from '@/components/ui/MobileModalSheet';
 import { ModulePermissionsModal } from '@/components/ui/ModulePermissionsModal';
 import { ScreenContainer } from '@/components/ui/ScreenContainer';
 import { SearchFilterBar } from '@/components/ui/SearchFilterBar';
 import { StatusBadge } from '@/components/ui/StatusBadge';
+import { locationService } from '@/services/api/locationService';
 import { storeService } from '@/services/api/storeService';
 import { colors } from '@/theme/colors';
 import { radii, spacing } from '@/theme/spacing';
@@ -54,7 +57,9 @@ export function StoresScreen() {
     name: '',
     code: '',
     country: 'United States',
+    countryCode: 'US',
     state: '',
+    stateCode: '',
     city: '',
     address: '',
     phone: '',
@@ -62,6 +67,13 @@ export function StoresScreen() {
     requireCashier: true,
   });
   const [formErrors, setFormErrors] = useState({});
+
+  // Cascading Location Picker state
+  const [countries, setCountries] = useState([]);
+  const [states, setStates] = useState([]);
+  const [cities, setCities] = useState([]);
+  const [loadingLocations, setLoadingLocations] = useState(false);
+  const [locationModal, setLocationModal] = useState(null);
 
   // Action Modals
   const [statusStore, setStatusStore] = useState(null);
@@ -98,8 +110,130 @@ export function StoresScreen() {
   }, []);
 
   useEffect(() => {
-    loadStores();
-  }, [loadStores]);
+    let active = true;
+    storeService
+      .getStores({ limit: 100 })
+      .then((res) => {
+        if (!active) return;
+        const list = (res?.stores || []).filter(Boolean);
+        setStores(list);
+        if (res?.stats) {
+          setStats(res.stats);
+        } else {
+          const activeCount = list.filter((s) => s.isActive === 1 || s.status === 'active').length;
+          setStats({
+            totalStores: list.length,
+            activeStores: activeCount,
+            inactiveStores: list.length - activeCount,
+          });
+        }
+      })
+      .catch((err) => {
+        if (active) {
+          Alert.alert('Load Error', err?.message || 'Unable to load stores.');
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  async function openLocationModal(type) {
+    Keyboard.dismiss();
+    if ((type === 'state' || type === 'city') && !formData.country.trim()) {
+      Alert.alert('Select Country First', 'Please select a country before choosing a state or city.');
+      return;
+    }
+    setLocationModal(type);
+    setLoadingLocations(true);
+    try {
+      if (type === 'country') {
+        if (countries.length === 0) {
+          const res = await locationService.getCountries();
+          setCountries(res?.countries || []);
+        }
+      } else if (type === 'state') {
+        const res = await locationService.getStates({ country: formData.country });
+        setStates(res?.states || []);
+      } else if (type === 'city') {
+        const res = await locationService.getCities({
+          country: formData.country,
+          state: formData.state,
+        });
+        setCities(res?.cities || []);
+      }
+    } catch {
+      // allow manual fallback in LocationPickerModal
+    } finally {
+      setLoadingLocations(false);
+    }
+  }
+
+  function renderLocationBody() {
+    if (locationModal === 'country') {
+      return (
+        <LocationPickerBody
+          items={countries}
+          loading={loadingLocations}
+          selectedValue={formData.country}
+          onSelect={(item) => {
+            setFormData((p) => ({
+              ...p,
+              country: item.name,
+              countryCode: item.iso2 || '',
+              state: '',
+              stateCode: '',
+              city: '',
+            }));
+            setFormErrors((e) => ({ ...e, country: undefined }));
+          }}
+          onDone={() => setLocationModal(null)}
+        />
+      );
+    }
+
+    if (locationModal === 'state') {
+      return (
+        <LocationPickerBody
+          items={states}
+          loading={loadingLocations}
+          selectedValue={formData.state}
+          onSelect={(item) => {
+            setFormData((p) => ({
+              ...p,
+              state: item.name,
+              stateCode: item.code || '',
+              city: '',
+            }));
+            setFormErrors((e) => ({ ...e, state: undefined }));
+          }}
+          onDone={() => setLocationModal(null)}
+        />
+      );
+    }
+
+    return (
+      <LocationPickerBody
+        items={cities}
+        loading={loadingLocations}
+        selectedValue={formData.city}
+        onSelect={(item) => {
+          setFormData((p) => ({ ...p, city: item.name }));
+          setFormErrors((e) => ({ ...e, city: undefined }));
+        }}
+        onDone={() => setLocationModal(null)}
+      />
+    );
+  }
+
+  const locationTitleMap = {
+    country: 'Select Country',
+    state: 'Select State / Province',
+    city: 'Select City',
+  };
 
   const filteredStores = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -125,7 +259,9 @@ export function StoresScreen() {
       name: '',
       code: '',
       country: 'United States',
+      countryCode: 'US',
       state: '',
+      stateCode: '',
       city: '',
       address: '',
       phone: '',
@@ -142,7 +278,9 @@ export function StoresScreen() {
       name: store.name || '',
       code: store.code ? String(store.code) : '',
       country: store.country || 'United States',
+      countryCode: store.countryCode || '',
       state: store.state || '',
+      stateCode: store.stateCode || '',
       city: store.city || '',
       address: store.address || '',
       phone: store.phone || store.phoneNumber || '',
@@ -188,7 +326,9 @@ export function StoresScreen() {
         name: formData.name.trim(),
         code: formData.code.trim(),
         country: formData.country.trim(),
+        countryCode: formData.countryCode || undefined,
         state: formData.state.trim() || null,
+        stateCode: formData.stateCode || undefined,
         city: formData.city.trim() || null,
         address: formData.address.trim(),
         phone: formData.phone.trim() || null,
@@ -387,133 +527,182 @@ export function StoresScreen() {
         />
       )}
 
-      {/* 1. Add / Edit Store Modal */}
+      {/* 1. Add / Edit Store Modal (with seamless in-sheet Country/State/City picker mode) */}
       <MobileModalSheet
         visible={storeModalVisible}
-        onClose={() => setStoreModalVisible(false)}
-        title={storeToEdit ? 'Edit Store' : 'Add New Store'}
+        onClose={() => {
+          setLocationModal(null);
+          setStoreModalVisible(false);
+        }}
+        onBackPress={locationModal ? () => setLocationModal(null) : null}
+        scrollable={!locationModal}
+        title={
+          locationModal
+            ? locationTitleMap[locationModal]
+            : storeToEdit
+              ? 'Edit Store'
+              : 'Add New Store'
+        }
         subtitle={
-          storeToEdit
-            ? 'Update store branch information, code, and operating status'
-            : 'Create a new restaurant branch location with a 5-digit POS code'
+          locationModal
+            ? 'Search and tap a location to select'
+            : storeToEdit
+              ? 'Update store branch information, code, and operating status'
+              : 'Create a new restaurant branch location with a 5-digit POS code'
         }
         primaryLabel={storeToEdit ? 'Update Store' : 'Create Store'}
-        onPrimaryPress={handleSaveStore}
+        onPrimaryPress={locationModal ? undefined : handleSaveStore}
         loading={savingStore}
       >
-        <AppInput
-          label="Store Name *"
-          value={formData.name}
-          onChangeText={(val) => setFormData((p) => ({ ...p, name: val }))}
-          placeholder="e.g. Downtown Bistro"
-          error={formErrors.name}
-          autoCapitalize="words"
-        />
-
-        <View style={styles.codeRow}>
-          <View style={styles.codeInputWrap}>
+        {locationModal ? (
+          renderLocationBody()
+        ) : (
+          <>
             <AppInput
-              label="5-Digit Store Code *"
-              value={formData.code}
-              onChangeText={(val) =>
-                setFormData((p) => ({ ...p, code: val.replace(/\D/g, '').slice(0, 5) }))
-              }
-              placeholder="e.g. 10101"
-              keyboardType="numeric"
-              maxLength={5}
-              error={formErrors.code}
+              label="Store Name *"
+              value={formData.name}
+              onChangeText={(val) => setFormData((p) => ({ ...p, name: val }))}
+              placeholder="e.g. Downtown Bistro"
+              error={formErrors.name}
+              autoCapitalize="words"
             />
-          </View>
-          <Pressable onPress={generateRandomCode} style={styles.genBtn}>
-            <Ionicons name="refresh" size={16} color={colors.primary} />
-            <Text style={styles.genBtnText}>Generate</Text>
-          </Pressable>
-        </View>
 
-        <View style={styles.twoColRow}>
-          <View style={styles.colHalf}>
+            <View style={styles.codeRow}>
+              <View style={styles.codeInputWrap}>
+                <AppInput
+                  label="5-Digit Store Code *"
+                  value={formData.code}
+                  onChangeText={(val) =>
+                    setFormData((p) => ({ ...p, code: val.replace(/\D/g, '').slice(0, 5) }))
+                  }
+                  placeholder="e.g. 10101"
+                  keyboardType="numeric"
+                  maxLength={5}
+                  error={formErrors.code}
+                />
+              </View>
+              <Pressable onPress={generateRandomCode} style={styles.genBtn}>
+                <Ionicons name="refresh" size={16} color={colors.primary} />
+                <Text style={styles.genBtnText}>Generate</Text>
+              </Pressable>
+            </View>
+
+            <View style={styles.twoColRow}>
+              <View style={styles.colHalf}>
+                <Text style={styles.pickerLabel}>Country *</Text>
+                <Pressable
+                  onPress={() => openLocationModal('country')}
+                  style={({ pressed }) => [
+                    styles.pickerBtn,
+                    formErrors.country && styles.pickerBtnErr,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <Text style={styles.pickerValue} numberOfLines={1}>
+                    {formData.country || 'Select Country'}
+                  </Text>
+                  <Ionicons name="chevron-down" size={16} color={colors.textMuted} />
+                </Pressable>
+                {formErrors.country ? <Text style={styles.pickerErrText}>{formErrors.country}</Text> : null}
+              </View>
+              <View style={styles.colHalf}>
+                <Text style={styles.pickerLabel}>State / Province *</Text>
+                <Pressable
+                  onPress={() => openLocationModal('state')}
+                  style={({ pressed }) => [
+                    styles.pickerBtn,
+                    formErrors.state && styles.pickerBtnErr,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <Text
+                    style={formData.state ? styles.pickerValue : styles.pickerPlaceholder}
+                    numberOfLines={1}
+                  >
+                    {formData.state || 'Select State'}
+                  </Text>
+                  <Ionicons name="chevron-down" size={16} color={colors.textMuted} />
+                </Pressable>
+                {formErrors.state ? <Text style={styles.pickerErrText}>{formErrors.state}</Text> : null}
+              </View>
+            </View>
+
+            <View style={styles.twoColRow}>
+              <View style={styles.colHalf}>
+                <Text style={styles.pickerLabel}>City *</Text>
+                <Pressable
+                  onPress={() => openLocationModal('city')}
+                  style={({ pressed }) => [
+                    styles.pickerBtn,
+                    formErrors.city && styles.pickerBtnErr,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <Text
+                    style={formData.city ? styles.pickerValue : styles.pickerPlaceholder}
+                    numberOfLines={1}
+                  >
+                    {formData.city || 'Select City'}
+                  </Text>
+                  <Ionicons name="chevron-down" size={16} color={colors.textMuted} />
+                </Pressable>
+                {formErrors.city ? <Text style={styles.pickerErrText}>{formErrors.city}</Text> : null}
+              </View>
+              <View style={styles.colHalf}>
+                <AppInput
+                  label="Phone Number"
+                  value={formData.phone}
+                  onChangeText={(val) => setFormData((p) => ({ ...p, phone: val }))}
+                  placeholder="+1 (555) 123-4567"
+                  keyboardType="phone-pad"
+                />
+              </View>
+            </View>
+
             <AppInput
-              label="Country *"
-              value={formData.country}
-              onChangeText={(val) => setFormData((p) => ({ ...p, country: val }))}
-              placeholder="e.g. United States"
-              error={formErrors.country}
+              label="Store Address *"
+              value={formData.address}
+              onChangeText={(val) => setFormData((p) => ({ ...p, address: val }))}
+              placeholder="Street address, suite, zip..."
+              error={formErrors.address}
+              multiline
             />
-          </View>
-          <View style={styles.colHalf}>
-            <AppInput
-              label="State / Province *"
-              value={formData.state}
-              onChangeText={(val) => setFormData((p) => ({ ...p, state: val }))}
-              placeholder="e.g. Texas"
-              error={formErrors.state}
-            />
-          </View>
-        </View>
 
-        <View style={styles.twoColRow}>
-          <View style={styles.colHalf}>
-            <AppInput
-              label="City *"
-              value={formData.city}
-              onChangeText={(val) => setFormData((p) => ({ ...p, city: val }))}
-              placeholder="e.g. Jasper"
-              error={formErrors.city}
-            />
-          </View>
-          <View style={styles.colHalf}>
-            <AppInput
-              label="Phone Number"
-              value={formData.phone}
-              onChangeText={(val) => setFormData((p) => ({ ...p, phone: val }))}
-              placeholder="+1 (555) 123-4567"
-              keyboardType="phone-pad"
-            />
-          </View>
-        </View>
+            <View style={styles.statusSwitchCard}>
+              <View style={styles.statusSwitchTextWrap}>
+                <Text style={styles.statusSwitchTitle}>Store Status</Text>
+                <Text style={styles.statusSwitchSub}>
+                  {formData.isActive
+                    ? 'Branch is active and visible in Daily Sales & POS'
+                    : 'Branch is inactive and hidden from active operations'}
+                </Text>
+              </View>
+              <Switch
+                value={formData.isActive}
+                onValueChange={(val) => setFormData((p) => ({ ...p, isActive: val }))}
+                trackColor={{ false: colors.border, true: colors.success }}
+                thumbColor={colors.textInverse}
+              />
+            </View>
 
-        <AppInput
-          label="Store Address *"
-          value={formData.address}
-          onChangeText={(val) => setFormData((p) => ({ ...p, address: val }))}
-          placeholder="Street address, suite, zip..."
-          error={formErrors.address}
-          multiline
-        />
-
-        <View style={styles.statusSwitchCard}>
-          <View style={styles.statusSwitchTextWrap}>
-            <Text style={styles.statusSwitchTitle}>Store Status</Text>
-            <Text style={styles.statusSwitchSub}>
-              {formData.isActive
-                ? 'Branch is active and visible in Daily Sales & POS'
-                : 'Branch is inactive and hidden from active operations'}
-            </Text>
-          </View>
-          <Switch
-            value={formData.isActive}
-            onValueChange={(val) => setFormData((p) => ({ ...p, isActive: val }))}
-            trackColor={{ false: colors.border, true: colors.success }}
-            thumbColor={colors.textInverse}
-          />
-        </View>
-
-        <View style={styles.statusSwitchCard}>
-          <View style={styles.statusSwitchTextWrap}>
-            <Text style={styles.statusSwitchTitle}>Cashier Name in Shift Entry</Text>
-            <Text style={styles.statusSwitchSub}>
-              {formData.requireCashier
-                ? 'Mandatory (ON) — Cashier name required for all 3 registers'
-                : 'Disabled (OFF) — Cashier input blocked with alert in Shift Entry'}
-            </Text>
-          </View>
-          <Switch
-            value={formData.requireCashier}
-            onValueChange={(val) => setFormData((p) => ({ ...p, requireCashier: val }))}
-            trackColor={{ false: colors.border, true: colors.primary }}
-            thumbColor={colors.textInverse}
-          />
-        </View>
+            <View style={styles.statusSwitchCard}>
+              <View style={styles.statusSwitchTextWrap}>
+                <Text style={styles.statusSwitchTitle}>Cashier Name in Shift Entry</Text>
+                <Text style={styles.statusSwitchSub}>
+                  {formData.requireCashier
+                    ? 'Mandatory (ON) — Cashier name required for all 3 registers'
+                    : 'Disabled (OFF) — Cashier input blocked with alert in Shift Entry'}
+                </Text>
+              </View>
+              <Switch
+                value={formData.requireCashier}
+                onValueChange={(val) => setFormData((p) => ({ ...p, requireCashier: val }))}
+                trackColor={{ false: colors.border, true: colors.primary }}
+                thumbColor={colors.textInverse}
+              />
+            </View>
+          </>
+        )}
       </MobileModalSheet>
 
       {/* 2. Change Store Status Dialog */}
@@ -553,6 +742,7 @@ export function StoresScreen() {
 
       {/* 4. Store Shift Timing Modal */}
       <StoreShiftTimingModal
+        key={shiftTimingStore?.id || 'shift-timing-none'}
         visible={Boolean(shiftTimingStore)}
         onClose={() => setShiftTimingStore(null)}
         store={shiftTimingStore}
@@ -766,5 +956,32 @@ const styles = StyleSheet.create({
   statusSwitchTextWrap: { flex: 1 },
   statusSwitchTitle: { fontSize: typography.sizes.sm, fontWeight: typography.weights.semibold, color: colors.textPrimary },
   statusSwitchSub: { fontSize: typography.sizes.xs, fontWeight: typography.weights.regular, color: colors.textSecondary, marginTop: 2 },
+  pickerLabel: {
+    fontSize: typography.sizes.sm,
+    fontWeight: typography.weights.semibold,
+    color: colors.textPrimary,
+    marginBottom: spacing.xs,
+  },
+  pickerBtn: {
+    height: 44,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    paddingHorizontal: spacing.sm,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: spacing.md,
+  },
+  pickerBtnErr: { borderColor: colors.danger },
+  pickerValue: { flex: 1, fontSize: typography.sizes.sm, color: colors.textPrimary },
+  pickerPlaceholder: { flex: 1, fontSize: typography.sizes.sm, color: colors.textMuted },
+  pickerErrText: {
+    fontSize: typography.sizes.xs,
+    color: colors.danger,
+    marginTop: -spacing.sm,
+    marginBottom: spacing.sm,
+  },
   pressed: { opacity: 0.75 },
 });

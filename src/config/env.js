@@ -1,4 +1,5 @@
 import Constants from 'expo-constants';
+import { NativeModules, Platform } from 'react-native';
 import { HTTP_CONFIG } from './constants';
 
 /**
@@ -10,14 +11,78 @@ function parsePositiveInt(rawValue, fallback) {
 }
 
 /**
- * Strips trailing slashes so endpoint paths always join cleanly.
+ * Extracts a LAN IPv4 / local host from a Metro / Expo URI string
+ * (e.g. "192.168.1.5:8081", "exp://192.168.1.5:8081", "http://192.168.1.5:8081/index.bundle").
+ */
+function extractLanHost(rawUri) {
+  if (!rawUri || typeof rawUri !== 'string') return '';
+  const withoutScheme = rawUri.trim().replace(/^[a-zA-Z+.-]+:\/\//, '');
+  const hostPort = withoutScheme.split('/')[0] || '';
+  const host = hostPort.split(':')[0] || '';
+
+  if (!host || host === 'localhost' || host === '127.0.0.1') {
+    return '';
+  }
+
+  // Only rewrite localhost using LAN IPv4 / .local hosts (avoid Expo tunnel domains like *.exp.direct).
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.endsWith('.local')) {
+    return host;
+  }
+
+  return '';
+}
+
+/**
+ * Discovers the development machine's LAN IP when running in Expo Go / React Native dev mode.
+ */
+function resolveExpoDevHost() {
+  const candidates = [
+    Constants.expoConfig?.hostUri,
+    Constants.expoGoConfig?.debuggerHost,
+    Constants.__unsafeNoWarnManifest2?.extra?.expoGo?.debuggerHost,
+    Constants.experienceUrl,
+    Constants.linkingUri,
+    NativeModules?.SourceCode?.getConstants?.()?.scriptURL,
+    NativeModules?.SourceCode?.scriptURL,
+  ];
+
+  for (const candidate of candidates) {
+    const host = extractLanHost(candidate);
+    if (host) return host;
+  }
+
+  return '';
+}
+
+/**
+ * Strips trailing slashes and resolves localhost / 127.0.0.1 in development
+ * to the Metro dev machine's LAN IP (for physical iOS/Android Expo Go devices)
+ * or 10.0.2.2 (for Android emulators).
  */
 function normalizeBaseUrl(rawUrl) {
   if (!rawUrl || typeof rawUrl !== 'string') {
     return '';
   }
 
-  return rawUrl.trim().replace(/\/+$/, '');
+  let normalized = rawUrl.trim().replace(/\/+$/, '');
+  if (__DEV__ && Platform.OS !== 'web') {
+    const isLocalhostUrl = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(normalized);
+    if (isLocalhostUrl) {
+      const lanHost = resolveExpoDevHost();
+      if (lanHost) {
+        normalized = normalized.replace(
+          /^(https?:\/\/)(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i,
+          `$1${lanHost}$3$4`
+        );
+      } else if (Platform.OS === 'android') {
+        normalized = normalized.replace(
+          /^(https?:\/\/)(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i,
+          '$110.0.2.2$3$4'
+        );
+      }
+    }
+  }
+  return normalized;
 }
 
 const rawEnv = process.env.EXPO_PUBLIC_APP_ENV || (__DEV__ ? 'development' : 'production');

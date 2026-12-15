@@ -476,6 +476,40 @@ export const dailySalesService = {
     };
   },
 
+  async startTiming(payload) {
+    if (!env.isDemoApiMode) {
+      const res = await httpClient.post('/daily-sales/start-timing', {
+        id: payload.id || payload.shiftCode,
+        storeId: payload.storeId,
+        storeName: payload.storeName,
+        shift: payload.shift,
+        date: formatDateToYMD(payload.rawDate || payload.date || new Date()),
+        shiftTime: payload.shiftTime || payload.shiftTiming,
+        manager: payload.manager && payload.manager !== '-' ? payload.manager : null,
+      });
+      return res?.data || res;
+    }
+    return {
+      id: payload.id || payload.shiftCode,
+      status: 'In Progress',
+      timingStatus: 'in_progress',
+      totalDurationSeconds: 0,
+    };
+  },
+
+  async resumeTiming(shiftId) {
+    if (!shiftId) return null;
+    if (!env.isDemoApiMode) {
+      const res = await httpClient.post('/daily-sales/resume-timing', { id: shiftId });
+      return res?.data || res;
+    }
+    return {
+      id: shiftId,
+      status: 'In Progress',
+      timingStatus: 'in_progress',
+    };
+  },
+
   async saveDraft(payload) {
     if (!env.isDemoApiMode) {
       const res = await httpClient.post('/daily-sales/draft', payload);
@@ -628,7 +662,16 @@ export const dailySalesService = {
       try {
         const res = await httpClient.get('/daily-sales/meta/managers');
         return Array.isArray(res?.data) ? res.data : Array.isArray(res) ? res : [];
-      } catch {
+      } catch (err) {
+        if (err?.status === 404) {
+          try {
+            const fallback = await httpClient.get('/users?limit=100&status=active');
+            const users = fallback?.data?.users || fallback?.users || [];
+            return users.filter((u) => String(u.role || '').toLowerCase().includes('manager'));
+          } catch {
+            return [];
+          }
+        }
         return [];
       }
     }
@@ -640,7 +683,15 @@ export const dailySalesService = {
       try {
         const res = await httpClient.get('/daily-sales/meta/cashiers');
         return Array.isArray(res?.data) ? res.data : Array.isArray(res) ? res : [];
-      } catch {
+      } catch (err) {
+        if (err?.status === 404) {
+          try {
+            const fallback = await httpClient.get('/cashiers?limit=100&status=active');
+            return fallback?.data?.cashiers || fallback?.cashiers || [];
+          } catch {
+            return [];
+          }
+        }
         return [];
       }
     }

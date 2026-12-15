@@ -24,6 +24,7 @@ import { ScreenContainer } from '@/components/ui/ScreenContainer';
 import { SearchFilterBar } from '@/components/ui/SearchFilterBar';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { getRoleTone } from '@/config/modules';
+import { useAuth } from '@/hooks/useAuth';
 import { userService } from '@/services/api/userService';
 import { colors } from '@/theme/colors';
 import { radii, spacing } from '@/theme/spacing';
@@ -39,6 +40,7 @@ const EMAIL_REGEX = /^[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}$/i;
  * Reset Password, Send Reset Link, and Delete User.
  */
 export function UsersScreen() {
+  const { user: currentUser, refreshSession } = useAuth();
   const [users, setUsers] = useState([]);
   const [stats, setStats] = useState({ totalUsers: 0, activeUsers: 0, inactiveUsers: 0 });
   const [roleOptions, setRoleOptions] = useState([]);
@@ -268,6 +270,9 @@ export function UsersScreen() {
   async function handleSavePermissions(moduleKeys) {
     if (!permissionUser) return;
     await userService.updateUserPermissions(permissionUser.id, moduleKeys);
+    if (currentUser?.id && String(permissionUser.id) === String(currentUser.id)) {
+      await refreshSession();
+    }
     await loadUsers(true);
   }
 

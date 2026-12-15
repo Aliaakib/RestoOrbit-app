@@ -1,5 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppButton } from '@/components/ui/AppButton';
 import {
   calculateSafeBillsTotal,
@@ -16,6 +17,7 @@ import { formatCurrency } from '@/utils/formatters';
  * Read-only Safe Count Audit Details Modal mirroring SafeCountBreakdownCard.jsx dialog.
  */
 export function SafeDetailsModal({ visible, onClose, safeCount }) {
+  const insets = useSafeAreaInsets();
   const bills =
     Array.isArray(safeCount?.bills) && safeCount.bills.length > 0
       ? safeCount.bills
@@ -29,9 +31,10 @@ export function SafeDetailsModal({ visible, onClose, safeCount }) {
   const coinBreakdown = calculateSafeCoinsBreakdown(coins);
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <Modal visible={visible} transparent animationType="slide" statusBarTranslucent onRequestClose={onClose}>
       <View style={styles.backdrop}>
-        <View style={styles.sheet}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+        <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, spacing.md) }]}>
           <View style={styles.header}>
             <View>
               <Text style={styles.title}>Safe Count Audit Details</Text>

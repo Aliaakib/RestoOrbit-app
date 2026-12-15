@@ -217,9 +217,21 @@ export function DailySalesScreen({ navigation }) {
   }, [filters.store, storeOptions, assignedStore.name]);
 
   const openShiftEntry = useCallback(
-    (item, editMode = false) => {
+    async (item, editMode = false) => {
+      const targetId = item.shiftCode || item.id;
+      if (!editMode) {
+        try {
+          if (item.status === 'Pending' && item.storeId) {
+            await dailySalesService.startTiming(item);
+          } else if (item.status === 'In Progress' && targetId) {
+            await dailySalesService.resumeTiming(targetId);
+          }
+        } catch {
+          // Do not block navigation if timing call fails offline
+        }
+      }
       navigation.navigate(APP_ROUTES.SHIFT_ENTRY, {
-        shiftId: item.shiftCode || item.id,
+        shiftId: targetId,
         shiftRecord: item,
         editMode,
       });

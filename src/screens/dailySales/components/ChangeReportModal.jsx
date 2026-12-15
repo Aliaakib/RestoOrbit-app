@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppButton } from '@/components/ui/AppButton';
 import { evaluateLocalChangeReport } from '@/screens/dailySales/dailySalesUtils';
 import { dailySalesService } from '@/services/api/dailySalesService';
@@ -47,6 +48,7 @@ export function ChangeReportModal({
   storeCode,
   changeConfig = null,
 }) {
+  const insets = useSafeAreaInsets();
   const [loading, setLoading] = useState(false);
   const [report, setReport] = useState(() =>
     evaluateLocalChangeReport({ safeCountData, changeConfig })
@@ -136,9 +138,10 @@ export function ChangeReportModal({
   }
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <Modal visible={visible} transparent animationType="slide" statusBarTranslucent onRequestClose={onClose}>
       <View style={styles.backdrop}>
-        <View style={styles.sheet}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+        <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, spacing.md) }]}>
           <View style={styles.header}>
             <View>
               <Text style={styles.title}>Change Report</Text>

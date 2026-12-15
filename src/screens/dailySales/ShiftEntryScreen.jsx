@@ -30,6 +30,8 @@ import {
   INITIAL_WEB_REGISTERS_DATA,
   normalizeRegistersData,
   normalizeSafeCountData,
+  REGISTER_KEYS,
+  REGISTER_LABELS,
   resolveAssignedStore,
   SHIFT_TIMINGS,
 } from '@/screens/dailySales/dailySalesUtils';
@@ -84,6 +86,12 @@ export function ShiftEntryScreen({ route, navigation }) {
   const [storeModalOpen, setStoreModalOpen] = useState(false);
   const [managerModalOpen, setManagerModalOpen] = useState(false);
   const [unsavedModalOpen, setUnsavedModalOpen] = useState(false);
+  const [cashierErrors, setCashierErrors] = useState({});
+  const [shiftRequireCashier, setShiftRequireCashier] = useState(() =>
+    assignedStore?.requireCashier !== undefined && assignedStore?.requireCashier !== null
+      ? Boolean(assignedStore.requireCashier)
+      : true
+  );
 
   const [sessionSeconds, setSessionSeconds] = useState(0);
   const [isTimingActive, setIsTimingActive] = useState(false);
@@ -153,6 +161,9 @@ export function ShiftEntryScreen({ route, navigation }) {
       .getShiftById(shiftId)
       .then((data) => {
         if (!mounted || !data) return;
+        if (data.requireCashier !== undefined && data.requireCashier !== null) {
+          setShiftRequireCashier(Boolean(data.requireCashier));
+        }
         const normalized = {
           id: data.id || shiftId,
           shiftCode: data.shiftCode || shiftId,
@@ -252,17 +263,41 @@ export function ShiftEntryScreen({ route, navigation }) {
           label: s.name,
           subtitle: s.code ? `Code #${s.code}` : undefined,
           code: s.code,
+          requireCashier: s.requireCashier,
         });
       }
     });
     return list;
   }, [shiftData.storeId, shiftData.storeName, shiftData.storeCode, assignedStore.name, stores]);
 
+  const requireCashier = useMemo(() => {
+    const matched = stores.find((s) => String(s.id) === String(shiftData.storeId));
+    if (matched && matched.requireCashier !== undefined && matched.requireCashier !== null) {
+      return Boolean(matched.requireCashier);
+    }
+    return shiftRequireCashier;
+  }, [stores, shiftData.storeId, shiftRequireCashier]);
+
   const handleUpdateMetadata = useCallback((fields) => {
+    if (fields?.storeId !== undefined) {
+      setCashierErrors({});
+      const matched = stores.find((s) => String(s.id) === String(fields.storeId));
+      if (matched && matched.requireCashier !== undefined && matched.requireCashier !== null) {
+        setShiftRequireCashier(Boolean(matched.requireCashier));
+      }
+    }
     setShiftData((prev) => ({ ...prev, ...fields }));
-  }, []);
+  }, [stores]);
 
   const handleUpdateRegister = useCallback((regKey, changes) => {
+    if (changes?.cashier !== undefined && String(changes.cashier).trim()) {
+      setCashierErrors((prev) => {
+        if (!prev[regKey]) return prev;
+        const next = { ...prev };
+        delete next[regKey];
+        return next;
+      });
+    }
     setShiftData((prev) => ({
       ...prev,
       registers: {
@@ -359,6 +394,32 @@ export function ShiftEntryScreen({ route, navigation }) {
       scrollRef.current?.scrollTo({ y: 0, animated: true });
       return;
     }
+
+    if (requireCashier) {
+      const missingCashiers = REGISTER_KEYS.filter(
+        (key) => !String(shiftData.registers?.[key]?.cashier || '').trim()
+      );
+      if (missingCashiers.length > 0) {
+        const nextErrors = {};
+        missingCashiers.forEach((key) => {
+          const label = shiftData.registers?.[key]?.name || REGISTER_LABELS[key] || key;
+          nextErrors[key] = `Cashier name is required for ${label}.`;
+        });
+        setCashierErrors(nextErrors);
+        const missingNames = missingCashiers
+          .map((key) => shiftData.registers?.[key]?.name || REGISTER_LABELS[key] || key)
+          .join(', ');
+        Alert.alert(
+          'Cashier Required',
+          `Please select or enter the Cashier name for all registers before submitting (missing: ${missingNames}).`
+        );
+        setActiveTab('register');
+        setActiveRegisterKey(missingCashiers[0]);
+        scrollRef.current?.scrollTo({ y: 0, animated: true });
+        return;
+      }
+    }
+    setCashierErrors({});
 
     setSaving(true);
     setIsTimingActive(false);
@@ -594,6 +655,8 @@ export function ShiftEntryScreen({ route, navigation }) {
             registersData={shiftData.registers}
             onUpdateRegister={handleUpdateRegister}
             cashierOptions={cashiers}
+            requireCashier={requireCashier}
+            cashierErrors={cashierErrors}
           />
         ) : null}
 

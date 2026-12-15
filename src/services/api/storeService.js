@@ -67,6 +67,7 @@ function normalizeDemoStore(s) {
     phone: s.phone || s.phoneNumber || '',
     isActive,
     isPrimary: s.isPrimary ?? (s.isHeadquarters ? 1 : 0),
+    requireCashier: s.requireCashier !== undefined && s.requireCashier !== null ? Boolean(s.requireCashier) : true,
     status: isActive === 1 ? 'active' : 'inactive',
     statusLabel: isActive === 1 ? 'Active' : 'Inactive',
     shiftSchedule: s.shiftSchedule || DEFAULT_STORE_SHIFT_SCHEDULE,

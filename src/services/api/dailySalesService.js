@@ -28,6 +28,7 @@ import {
 } from '@/screens/dailySales/dailySalesUtils';
 import { asyncStorage } from '@/services/storage/asyncStorage';
 import { httpClient } from './httpClient';
+import { storeService } from './storeService';
 
 const DEMO_SHIFTS_STORAGE_KEY = 'restoorbit.daily_sales.demo_shifts_v1';
 
@@ -280,7 +281,8 @@ function parseSlugMeta(shiftId) {
 export const dailySalesService = {
   async getStores() {
     if (env.isDemoApiMode) {
-      return INITIAL_STORES;
+      const res = await storeService.getStores({ limit: 100 }).catch(() => ({ stores: INITIAL_STORES }));
+      return Array.isArray(res?.stores) ? res.stores : INITIAL_STORES;
     }
     const res = await httpClient.get('/stores?limit=100');
     return res?.data?.stores || res?.data || res || [];
@@ -422,12 +424,24 @@ export const dailySalesService = {
     }
 
     const demoMap = await getDemoStoreMap();
+    const storesRes = await storeService.getStores({ limit: 100 }).catch(() => ({ stores: INITIAL_STORES }));
+    const storeList = Array.isArray(storesRes?.stores) ? storesRes.stores : INITIAL_STORES;
+
     if (demoMap[shiftId]) {
-      return demoMap[shiftId];
+      const existingShift = demoMap[shiftId];
+      const matchedStore = storeList.find((s) => String(s.id) === String(existingShift.storeId));
+      return {
+        ...existingShift,
+        requireCashier:
+          matchedStore?.requireCashier !== undefined && matchedStore?.requireCashier !== null
+            ? Boolean(matchedStore.requireCashier)
+            : true,
+      };
     }
 
     const meta = parseSlugMeta(shiftId);
-    const store = meta?.store || INITIAL_STORES[0];
+    const baseStore = meta?.store || INITIAL_STORES[0];
+    const store = storeList.find((s) => String(s.id) === String(baseStore.id)) || baseStore;
     const rawDate = meta?.rawDate || formatDateToYMD(new Date());
     const shift = meta?.shift || 'Shift 1';
 
@@ -437,6 +451,10 @@ export const dailySalesService = {
       storeId: store.id,
       storeCode: store.code,
       storeName: store.name,
+      requireCashier:
+        store.requireCashier !== undefined && store.requireCashier !== null
+          ? Boolean(store.requireCashier)
+          : true,
       shift,
       date: rawDate,
       rawDate,
@@ -494,6 +512,20 @@ export const dailySalesService = {
       return res?.data || res;
     }
 
+    const storesRes = await storeService.getStores({ limit: 100 }).catch(() => ({ stores: INITIAL_STORES }));
+    const storeList = Array.isArray(storesRes?.stores) ? storesRes.stores : INITIAL_STORES;
+    const matchedStore = storeList.find((s) => String(s.id) === String(payload.storeId));
+    const requireCashier =
+      matchedStore?.requireCashier !== undefined && matchedStore?.requireCashier !== null
+        ? Boolean(matchedStore.requireCashier)
+        : true;
+    if (requireCashier) {
+      const missing = REGISTER_KEYS.filter((k) => !String(payload.registers?.[k]?.cashier || '').trim());
+      if (missing.length > 0) {
+        throw new Error(`Cashier name is required for all registers (${missing.join(', ')}).`);
+      }
+    }
+
     const demoMap = await getDemoStoreMap();
     const computed = computeTotalsFromPayload(payload);
     const nowIso = new Date().toISOString();
@@ -526,6 +558,20 @@ export const dailySalesService = {
     if (!env.isDemoApiMode) {
       const res = await httpClient.put(`/daily-sales/${encodeURIComponent(shiftId)}`, payload);
       return res?.data || res;
+    }
+
+    const storesRes = await storeService.getStores({ limit: 100 }).catch(() => ({ stores: INITIAL_STORES }));
+    const storeList = Array.isArray(storesRes?.stores) ? storesRes.stores : INITIAL_STORES;
+    const matchedStore = storeList.find((s) => String(s.id) === String(payload.storeId));
+    const requireCashier =
+      matchedStore?.requireCashier !== undefined && matchedStore?.requireCashier !== null
+        ? Boolean(matchedStore.requireCashier)
+        : true;
+    if (requireCashier) {
+      const missing = REGISTER_KEYS.filter((k) => !String(payload.registers?.[k]?.cashier || '').trim());
+      if (missing.length > 0) {
+        throw new Error(`Cashier name is required for all registers (${missing.join(', ')}).`);
+      }
     }
 
     const demoMap = await getDemoStoreMap();

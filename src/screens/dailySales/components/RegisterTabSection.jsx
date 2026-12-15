@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { AppCard } from '@/components/ui/AppCard';
 import { SelectModal } from '@/screens/dailySales/components/SelectModal';
 import { ShiftDenomInputRow } from '@/screens/dailySales/components/ShiftDenomInputRow';
@@ -64,10 +64,13 @@ export function RegisterTabSection({
   registersData,
   onUpdateRegister,
   cashierOptions = [],
+  requireCashier = true,
+  cashierErrors = {},
 }) {
   const [cashierModalOpen, setCashierModalOpen] = useState(false);
 
   const currentRegister = registersData[activeRegisterKey] || registersData['front-left'];
+  const currentCashierError = requireCashier ? cashierErrors?.[activeRegisterKey] : '';
 
   const totalBills = useMemo(
     () => calculateDenominationTotal(currentRegister.bills || []),
@@ -112,6 +115,7 @@ export function RegisterTabSection({
         {REGISTER_KEYS.map((key) => {
           const selected = key === activeRegisterKey;
           const isDriveThru = key === 'drive-thru';
+          const hasError = Boolean(requireCashier && cashierErrors?.[key]);
           return (
             <Pressable
               key={key}
@@ -130,6 +134,7 @@ export function RegisterTabSection({
               >
                 {REGISTER_LABELS[key]}
               </Text>
+              {hasError ? <View style={styles.stationErrorDot} /> : null}
             </Pressable>
           );
         })}
@@ -137,11 +142,26 @@ export function RegisterTabSection({
 
       {/* Cashier Name Selector */}
       <AppCard style={styles.card}>
-        <Text style={styles.fieldCaption}>Cashier ({currentRegister.name})</Text>
+        <Text style={styles.fieldCaption}>
+          Cashier ({currentRegister.name}){requireCashier ? ' *' : ''}
+        </Text>
         <Pressable
           accessibilityRole="button"
-          onPress={() => setCashierModalOpen(true)}
-          style={({ pressed }) => [styles.cashierBtn, pressed && styles.pressed]}
+          onPress={() => {
+            if (!requireCashier) {
+              Alert.alert(
+                'Cashier Disabled',
+                'Cashier name entry is disabled for this store by Admin.'
+              );
+              return;
+            }
+            setCashierModalOpen(true);
+          }}
+          style={({ pressed }) => [
+            styles.cashierBtn,
+            Boolean(currentCashierError) && styles.cashierBtnError,
+            pressed && styles.pressed,
+          ]}
         >
           <View style={styles.cashierLeft}>
             <Ionicons name="person-outline" size={17} color={colors.primary} />
@@ -157,6 +177,9 @@ export function RegisterTabSection({
           </View>
           <Ionicons name="chevron-down" size={16} color={colors.textMuted} />
         </Pressable>
+        {currentCashierError ? (
+          <Text style={styles.cashierErrorText}>{currentCashierError}</Text>
+        ) : null}
       </AppCard>
 
       {/* Bills Quantity Card */}
@@ -271,7 +294,7 @@ export function RegisterTabSection({
       </AppCard>
 
       <SelectModal
-        visible={cashierModalOpen}
+        visible={requireCashier && cashierModalOpen}
         onClose={() => setCashierModalOpen(false)}
         title={`Select Cashier (${currentRegister.name})`}
         options={cashierOptions.map((c) => ({
@@ -280,7 +303,10 @@ export function RegisterTabSection({
           subtitle: c.terminalId || c.storeName,
         }))}
         selectedValue={currentRegister.cashier}
-        onSelect={(val) => onUpdateRegister(activeRegisterKey, { cashier: val })}
+        onSelect={(val) => {
+          if (!requireCashier) return;
+          onUpdateRegister(activeRegisterKey, { cashier: val });
+        }}
         searchable
         allowCustom
         searchPlaceholder="Search or type cashier name..."
@@ -334,6 +360,12 @@ const styles = StyleSheet.create({
   stationLabelActive: {
     color: colors.primary,
   },
+  stationErrorDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: colors.dangerAccent,
+  },
   card: {
     padding: spacing.sm,
     gap: spacing.xs,
@@ -355,6 +387,14 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
     backgroundColor: colors.surface,
+  },
+  cashierBtnError: {
+    borderColor: colors.dangerAccent,
+  },
+  cashierErrorText: {
+    fontSize: 11,
+    fontWeight: typography.weights.semibold,
+    color: colors.dangerAccent,
   },
   cashierLeft: {
     flex: 1,

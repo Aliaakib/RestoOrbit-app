@@ -59,6 +59,7 @@ export function StoresScreen() {
     address: '',
     phone: '',
     isActive: true,
+    requireCashier: true,
   });
   const [formErrors, setFormErrors] = useState({});
 
@@ -129,6 +130,7 @@ export function StoresScreen() {
       address: '',
       phone: '',
       isActive: true,
+      requireCashier: true,
     });
     setFormErrors({});
     setStoreModalVisible(true);
@@ -145,6 +147,10 @@ export function StoresScreen() {
       address: store.address || '',
       phone: store.phone || store.phoneNumber || '',
       isActive: store.isActive === 1 || store.status === 'active' || store.status === 'Active',
+      requireCashier:
+        store.requireCashier !== undefined && store.requireCashier !== null
+          ? Boolean(store.requireCashier)
+          : true,
     });
     setFormErrors({});
     setStoreModalVisible(true);
@@ -187,6 +193,7 @@ export function StoresScreen() {
         address: formData.address.trim(),
         phone: formData.phone.trim() || null,
         isActive: formData.isActive ? 1 : 0,
+        requireCashier: Boolean(formData.requireCashier),
       };
       if (storeToEdit) {
         await storeService.updateStore(storeToEdit.id, payload);
@@ -487,6 +494,23 @@ export function StoresScreen() {
             value={formData.isActive}
             onValueChange={(val) => setFormData((p) => ({ ...p, isActive: val }))}
             trackColor={{ false: colors.border, true: colors.success }}
+            thumbColor={colors.textInverse}
+          />
+        </View>
+
+        <View style={styles.statusSwitchCard}>
+          <View style={styles.statusSwitchTextWrap}>
+            <Text style={styles.statusSwitchTitle}>Cashier Name in Shift Entry</Text>
+            <Text style={styles.statusSwitchSub}>
+              {formData.requireCashier
+                ? 'Mandatory (ON) — Cashier name required for all 3 registers'
+                : 'Disabled (OFF) — Cashier input blocked with alert in Shift Entry'}
+            </Text>
+          </View>
+          <Switch
+            value={formData.requireCashier}
+            onValueChange={(val) => setFormData((p) => ({ ...p, requireCashier: val }))}
+            trackColor={{ false: colors.border, true: colors.primary }}
             thumbColor={colors.textInverse}
           />
         </View>
